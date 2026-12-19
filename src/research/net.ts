@@ -8,10 +8,19 @@ import { ProviderError } from './types';
  */
 const cache = new Map<string, { at: number; data: unknown }>();
 const TTL = 6 * 3600_000;
-let proxy = '';
-try { proxy = localStorage.getItem('roots:proxy') ?? ''; } catch { /* ignore */ }
-export const setProxy = (p: string) => { proxy = p; try { localStorage.setItem('roots:proxy', p); } catch { /* ignore */ } };
+// Build-time default (VITE_CORS_PROXY), overridable per browser.
+const envProxy: string = (import.meta.env?.VITE_CORS_PROXY as string | undefined) ?? '';
+let proxy = envProxy;
+try { proxy = localStorage.getItem('roots:proxy') ?? envProxy; } catch { /* ignore */ }
+export const setProxy = (p: string) => {
+  proxy = p.trim();
+  try { if (proxy) localStorage.setItem('roots:proxy', proxy); else localStorage.removeItem('roots:proxy'); } catch { /* ignore */ }
+  if (!proxy) proxy = envProxy;
+};
 export const getProxy = () => proxy;
+/** Proxy URL for a target: `…/cors-proxy` → `…/cors-proxy?url=<target>`; a prefix ending in `=` or `/` is used as is. */
+export const proxied = (base: string, url: string) =>
+  /[=/]$/.test(base) ? base + encodeURIComponent(url) : `${base}${base.includes('?') ? '&' : '?'}url=${encodeURIComponent(url)}`;
 
 export async function getJson<T>(url: string, opts: { signal?: AbortSignal; body?: URLSearchParams; timeout?: number; headers?: Record<string, string>; useProxy?: boolean } = {}): Promise<T> {
   const key = url + (opts.body ? '?' + opts.body.toString() : '');
@@ -20,7 +29,7 @@ export async function getJson<T>(url: string, opts: { signal?: AbortSignal; body
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeout ?? 20000);
   opts.signal?.addEventListener('abort', () => ctrl.abort());
-  const target = opts.useProxy && proxy ? proxy + encodeURIComponent(url) : url;
+  const target = opts.useProxy && proxy ? proxied(proxy, url) : url;
   let res: Response;
   try {
     res = await fetch(target, { method: opts.body ? 'POST' : 'GET', body: opts.body, signal: ctrl.signal, headers: opts.headers });

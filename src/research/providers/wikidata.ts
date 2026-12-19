@@ -93,15 +93,21 @@ export const wikidata: Provider = {
       `${SEARCH}?action=wbsearchentities&format=json&origin=*&type=item&limit=30&language=${lang}&uselang=${lang}&search=${encodeURIComponent(name)}`, { signal });
     const ids = (res.search ?? []).map((s) => s.id);
     if (!ids.length) return [];
-    const query = `${SELECT} ?spouse ?child WHERE {
+    const query = `${SELECT} ?spouse WHERE {
       VALUES ?p { ${ids.map((i) => 'wd:' + i).join(' ')} }
       ?p wdt:P31 wd:Q5 .
+      OPTIONAL { ?p wdt:P26 ?spouse . }
       ${fields()}
     }`;
     const rows = (await sparql(query, signal)).results.bindings;
     const people = rows2people(rows);
-    // names of parents
-    const parentIds = [...new Set(Object.values(people).flatMap((p) => [p.fatherRef, p.motherRef]).filter((x): x is string => !!x))];
+    // spouses come back one per row: collect them all
+    for (const b of rows) {
+      const id = qid(v(b, 'p'))!, sp = qid(v(b, 'spouse'));
+      if (sp && people[id]) (people[id].spouseRefs ??= []).includes(sp) || people[id].spouseRefs!.push(sp);
+    }
+    // names of parents and spouses (spouses are strong match evidence)
+    const parentIds = [...new Set(Object.values(people).flatMap((p) => [p.fatherRef, p.motherRef, ...(p.spouseRefs ?? []).slice(0, 4)]).filter((x): x is string => !!x))];
     let parents: Record<string, ExtPerson> = {};
     if (parentIds.length) {
       const pq = `${SELECT} WHERE { VALUES ?p { ${parentIds.map((i) => 'wd:' + i).join(' ')} } ${fields()} }`;
@@ -112,7 +118,7 @@ export const wikidata: Provider = {
       return {
         provider: 'wikidata', key: `wikidata:${id}`, title: `${p.given} ${p.surname}`.trim(), url: p.url, kind: 'Wikidata entry',
         principal: p, father: p.fatherRef ? parents[p.fatherRef] : undefined, mother: p.motherRef ? parents[p.motherRef] : undefined,
-        spouses: [], children: [], expandable: true,
+        spouses: (p.spouseRefs ?? []).map((r) => parents[r]).filter((x): x is ExtPerson => !!x), children: [], expandable: true,
       };
     });
   },

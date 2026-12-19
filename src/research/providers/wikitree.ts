@@ -47,7 +47,7 @@ export function wtPerson(p: WTPerson): ExtPerson {
 const call = <T,>(params: Record<string, string | number | undefined>, signal?: AbortSignal) => {
   const body = new URLSearchParams({ appId: APP_ID });
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') body.set(k, String(v));
-  return getJson<T>(API, { body, signal });
+  return getJson<T>(API, { body, signal, useProxy: true });
 };
 
 async function getPeople(keys: string[], extra: Record<string, number> = {}, signal?: AbortSignal): Promise<Record<string, WTPerson>> {
@@ -64,6 +64,8 @@ export const wikitree: Provider = {
   name: 'WikiTree',
   description: 'Free collaborative world family tree with sourced profiles.',
   homepage: 'https://www.wikitree.com',
+  // api.wikitree.com only allows wikitree.com origins (verified Dec 2026)
+  needsProxy: true,
   coverage: 'Worldwide, ~40 million profiles',
 
   async search(q: SearchQuery, signal) {

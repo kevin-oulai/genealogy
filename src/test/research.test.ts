@@ -207,3 +207,43 @@ describe('estimation regressions', () => {
     expect(c).not.toContain('Louis');
   });
 });
+
+import { parseA2A, relativesOf, relInfo } from '../research/providers/openarch';
+import marriage from './fixtures/openarch-marriage.json';
+import death from './fixtures/openarch-death.json';
+describe('Open Archives A2A records (real samples)', () => {
+  it('reads relation labels in several languages', () => {
+    expect(relInfo('Vader van de bruidegom')).toEqual({ kind: 'father', side: 'groom' });
+    expect(relInfo('Moeder van de bruid')).toEqual({ kind: 'mother', side: 'bride' });
+    expect(relInfo('Bruid')).toEqual({ kind: 'principal', side: 'bride' });
+    expect(relInfo('Mother of the groom')).toEqual({ kind: 'mother', side: 'groom' });
+    expect(relInfo('Overledene')).toEqual({ kind: 'principal', side: 'main' });
+    expect(relInfo('other:(ex-)partner')).toEqual({ kind: 'partner', side: 'main' });
+  });
+  it('sees relatives from the searched person, not from the record subject', () => {
+    const m = parseA2A(marriage as Record<string, unknown>);
+    expect(m.eventDate).toBe('31 JAN 1852'); // from the act when the event has no date
+    const fatherOfGroom = m.people.find((p) => p.person.given === 'Evert Jan')!;
+    const r = relativesOf(m.people, fatherOfGroom);
+    expect(r.father).toBeUndefined();
+    expect(r.spouses.map((s) => s.given)).toEqual(['Jacoba Johanna']);
+    expect(r.children.map((s) => s.given)).toEqual(['Hendrik Jan']);
+    const groom = m.people.find((p) => p.person.given === 'Hendrik Jan')!;
+    const g = relativesOf(m.people, groom);
+    expect([g.father?.given, g.mother?.given, g.spouses[0]?.given]).toEqual(['Evert Jan', 'Jacoba Johanna', 'Marritje']);
+    expect(groom.person.birthDate).toBe('BET 1824 AND 1825'); // aged 27 in 1852
+    expect(groom.person.sex).toBe('M');
+    const bride = m.people.find((p) => p.person.given === 'Marritje')!;
+    expect(relativesOf(m.people, bride).father?.given).toBe('Gerrit');
+  });
+  it('dates the death of the deceased only', () => {
+    const d = parseA2A(death as Record<string, unknown>);
+    const deceased = d.people.find((p) => p.person.given === 'Harmen')!;
+    expect(deceased.person.deathDate).toBe('15 MAR 1851');
+    expect(deceased.person.birthDate).toBe('BET 1794 AND 1795');
+    const father = d.people.find((p) => p.person.given === 'Gerrit Jan')!;
+    expect(father.person.deathDate).toBeUndefined();
+    expect(relativesOf(d.people, father).children[0].given).toBe('Harmen');
+    expect(relativesOf(d.people, deceased).spouses[0].given).toBe('Jenneken');
+  });
+});

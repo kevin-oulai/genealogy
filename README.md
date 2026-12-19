@@ -62,7 +62,16 @@ Family graphs are not trees (two parents, several partners, cousin marriages), s
 
 **Pedigree grafting** (`import.ts`). External graphs are walked breadth-first from the matched person. Each external relative is first matched against the local person in the same slot (same-sex parent, partner, child of that couple) with the linkage model; otherwise it is created. A slot already held by a different person is reported as a conflict and left alone, existing data is never overwritten (only empty fields are filled), and every touched person gets a source citation. Sources round-trip through GEDCOM as `SOUR` records.
 
-**Providers** (`providers/`) share a small interface (`search`, optional `expand`) and are called straight from the browser. If a source ever stops allowing cross-origin calls, `net.ts` can route through a proxy, which a Supabase Edge Function could provide.
+**Providers** (`providers/`) share a small interface (`search`, optional `expand`). Open Archives and Wikidata send `Access-Control-Allow-Origin: *` and are called straight from the browser. **WikiTree only allows its own origins** (`www.wikitree.com`, `apps.wikitree.com`), so from GitHub Pages it needs a relay. Until one is configured its chip shows "needs proxy" and the WikiTree deep link is offered instead.
+
+**Connection proxy.** `supabase/functions/cors-proxy` is a small Edge Function that relays GET/POST requests to an allowlist of hosts (only `api.wikitree.com`) and adds CORS headers. It can optionally be locked to your origins with the `ALLOWED_ORIGINS` secret.
+
+```sh
+supabase functions deploy cors-proxy --no-verify-jwt
+supabase secrets set ALLOWED_ORIGINS="https://<user>.github.io,http://localhost:5173"   # optional
+```
+
+Then either paste `https://<project>.supabase.co/functions/v1/cors-proxy` into **Research → ⚙ Connection settings** (stored per browser) or build with `VITE_CORS_PROXY` set to it.
 
 ## Development
 

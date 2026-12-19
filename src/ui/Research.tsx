@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { produce } from 'immer';
-import { ArrowLeft, Check, ChevronDown, ExternalLink, Loader2, Search, Telescope, TriangleAlert, Users, UserPlus, Link2, GitBranch, Heart, AlertOctagon } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ExternalLink, Loader2, Search, Telescope, TriangleAlert, Users, UserPlus, Link2, GitBranch, Heart, AlertOctagon, Settings2 } from 'lucide-react';
 import { fullName, lifespan } from '../model/people';
 import { formatDate } from '../model/dates';
 import type { TreeData } from '../model/types';
@@ -18,7 +18,8 @@ import { useT, type Vars } from '../i18n';
 import { Dialog, MiniAvatar } from './common';
 import type { Estimates } from '../research/estimate';
 import { completeness, researchPlan, type Task } from '../research/plan';
-import { PROVIDERS, buildQuery, externalSearchLinks, findRecords, type ProviderOutcome, type RankedCandidate } from '../research/index';
+import { getProxy, setProxy } from '../research/net';
+import { PROVIDERS, isAvailable, buildQuery, externalSearchLinks, findRecords, type ProviderOutcome, type RankedCandidate } from '../research/index';
 import { candidateGraph, importGraph, type ImportReport } from '../research/import';
 import { ProviderError, type ExtGraph, type ExtPerson, type Provider } from '../research/types';
 import { setWikidataLanguage } from '../research/providers/wikidata';
@@ -128,6 +129,8 @@ interface Status { state: 'idle' | 'running' | 'done' | 'error'; count?: number;
 function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string; tree: TreeData; estimates: Estimates; t: T; onClose: () => void; onGo: (id: string) => void }) {
   const p = tree.persons[id];
   const [enabled, setEnabled] = useState(loadEnabled);
+  const [proxy, setProxyState] = useState(getProxy);
+  const [showConn, setShowConn] = useState(false);
   const [status, setStatus] = useState<Record<string, Status>>({});
   const [results, setResults] = useState<RankedCandidate[]>([]);
   const [running, setRunning] = useState(false);
@@ -142,7 +145,7 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
     abort.current = ac;
     setWikidataLanguage(t.locale);
     setOpenArchLanguage(t.locale);
-    const provs = PROVIDERS.filter((x) => enabled.has(x.id));
+    const provs = PROVIDERS.filter((x) => enabled.has(x.id) && isAvailable(x));
     setRunning(true);
     setResults([]);
     setStatus(Object.fromEntries(provs.map((x) => [x.id, { state: 'running' }])));
@@ -187,20 +190,34 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
       <div className="providers" role="group" aria-label={t('Sources to search')}>
         {PROVIDERS.map((prov) => {
           const st = status[prov.id];
+          const ok = isAvailable(prov);
           return (
-            <label key={prov.id} className={`prov ${enabled.has(prov.id) ? 'on' : ''} ${st?.state ?? ''}`} title={`${t(prov.description)} — ${t(prov.coverage)}`}>
-              <input type="checkbox" checked={enabled.has(prov.id)} onChange={() => toggle(prov.id)} />
+            <label key={prov.id} className={`prov ${enabled.has(prov.id) && ok ? 'on' : ''} ${ok ? '' : 'off'} ${st?.state ?? ''}`}
+              title={ok ? `${t(prov.description)} — ${t(prov.coverage)}` : t('{name} only accepts requests from its own website. Set up a connection proxy to search it from here.', { name: prov.name })}>
+              <input type="checkbox" checked={enabled.has(prov.id) && ok} disabled={!ok} onChange={() => toggle(prov.id)} />
               <span className="nm">{prov.name}</span>
+              {!ok && <button type="button" className="needs" onClick={(e) => { e.preventDefault(); setShowConn(true); }}>{t('needs proxy')}</button>}
               {st?.state === 'running' && <Loader2 size={14} className="spin" aria-label={t('Searching…')} />}
               {st?.state === 'done' && <span className="cnt">{st.count}</span>}
               {st?.state === 'error' && <TriangleAlert size={14} color="var(--warn)" aria-label={st.error?.replace('\u0000', '') ?? ''} />}
             </label>
           );
         })}
-        <button className="btn sm primary" onClick={run} disabled={running || enabled.size === 0}>
+        <button className="btn sm ghost" onClick={() => setShowConn((v) => !v)} aria-expanded={showConn} aria-label={t('Connection settings')} title={t('Connection settings')}><Settings2 size={14} /></button>
+        <button className="btn sm primary" onClick={run} disabled={running || !PROVIDERS.some((x) => enabled.has(x.id) && isAvailable(x))}>
           {running ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {running ? t('Searching…') : t('Search again')}
         </button>
       </div>
+      {showConn && (
+        <form className="rs-conn" onSubmit={(e) => { e.preventDefault(); setProxy(proxy); setProxyState(getProxy()); setShowConn(false); run(); }}>
+          <label htmlFor="rs-proxy">{t('Connection proxy')}</label>
+          <div className="row">
+            <input id="rs-proxy" type="url" inputMode="url" placeholder="https://<project>.supabase.co/functions/v1/cors-proxy" value={proxy} onChange={(e) => setProxyState(e.target.value)} />
+            <button className="btn sm primary" type="submit">{t('Save')}</button>
+          </div>
+          <small>{t('Some sources (WikiTree) only answer their own website. A small proxy you control relays the request; see the README for a ready-made Supabase function. Leave empty to disable.')}</small>
+        </form>
+      )}
       {(() => {
         // same message from several sources (typically: offline) → one line
         const errs = Object.entries(status).filter(([, s]) => s.state === 'error');
@@ -343,6 +360,7 @@ function CandidateCard({ c, id, t, onGo }: { c: RankedCandidate; id: string; t: 
         {c.father && <div className="who"><span className="role">{t('Father')}</span> <b>{`${c.father.given} ${c.father.surname}`.trim()}</b> <small>{extLine(c.father, t)}</small></div>}
         {c.mother && <div className="who"><span className="role">{t('Mother')}</span> <b>{`${c.mother.given} ${c.mother.surname}`.trim()}</b> <small>{extLine(c.mother, t)}</small></div>}
         {c.spouses.map((s) => <div key={s.ref + s.given} className="who"><span className="role">{t('Partner')}</span> <b>{`${s.given} ${s.surname}`.trim()}</b> <small>{extLine(s, t)}</small></div>)}
+        {c.children.map((s) => <div key={'c' + s.ref + s.given} className="who"><span className="role">{t('Child')}</span> <b>{`${s.given} ${s.surname}`.trim()}</b> <small>{extLine(s, t)}</small></div>)}
       </div>
       <button className="ev-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} /> {t('Why this score?')}

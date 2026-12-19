@@ -19,21 +19,26 @@ export const setOpenArchLanguage = (l: string) => { lang = ['nl', 'en', 'fr', 'd
 
 interface Doc {
   pid?: string; identifier?: string; archive_code?: string; archive_org?: string; archive?: string;
-  personname?: string; relationtype?: string; eventtype?: string; sourcetype?: string;
+  personname?: string; relationtype?: string; _relationtype?: string; eventtype?: string; sourcetype?: string;
   eventdate?: { day?: number; month?: number; year?: number }; eventplace?: string[] | string; url?: string;
 }
 
-/** Normalise role labels (Dutch/English/French/German) to our vocabulary. */
-export function roleOf(r?: string): 'principal' | 'father' | 'mother' | 'groom' | 'bride' | 'deceased' | 'spouse' | 'other' {
-  const s = (r ?? '').toLowerCase();
-  if (/^(kind|child|dopeling|enfant|kind \(?doop|baptized|geborene|täufling|nouveau)/.test(s)) return 'principal';
-  if (/^(vader|father|père|pere|vater)/.test(s)) return 'father';
-  if (/^(moeder|mother|mère|mere|mutter)/.test(s)) return 'mother';
-  if (/^(bruidegom|groom|époux|epoux|bräutigam|brautigam)/.test(s)) return 'groom';
-  if (/^(bruid|bride|épouse|epouse|braut)/.test(s)) return 'bride';
-  if (/^(overledene|deceased|défunt|defunt|verstorbene|begravene)/.test(s)) return 'deceased';
-  if (/(echtgeno|spouse|partner|conjoint|ehe)/.test(s)) return 'spouse';
-  return 'other';
+/**
+ * A2A relation labels ("Vader van de bruidegom", "Mother of the bride", "Overledene",
+ * "other:(ex-)partner"…) → what the person is, and whose relative (the main subject,
+ * the groom or the bride). Labels come in Dutch, English, French or German.
+ */
+export type RelKind = 'principal' | 'father' | 'mother' | 'partner' | 'other';
+export type Side = 'main' | 'groom' | 'bride';
+export function relInfo(raw?: string): { kind: RelKind; side: Side } {
+  const s = (raw ?? '').toLowerCase().replace(/^other:\s*/, '');
+  const side: Side = /bruidegom|groom|époux|epoux|bräutigam|brautigam/.test(s) ? 'groom' : /bruid|bride|épouse|epouse|braut/.test(s) ? 'bride' : 'main';
+  if (/^(vader|father|père|pere|vater)/.test(s)) return { kind: 'father', side };
+  if (/^(moeder|mother|mère|mere|mutter)/.test(s)) return { kind: 'mother', side };
+  if (/^(bruidegom|groom|bruid|bride|époux|epoux|épouse|epouse|bräutigam|brautigam|braut)\b/.test(s)) return { kind: 'principal', side };
+  if (/(partner|echtgeno|spouse|conjoint|ehe|weduw|widow|veuf|veuve|witwe)/.test(s)) return { kind: 'partner', side };
+  if (/^(kind|child|dopeling|gedoopte|enfant|baptized|baptised|geborene|täufling|nouveau|overledene|deceased|défunt|defunt|verstorbene|begravene|buried|geregistreerde|registered|inschrijving|hoofd|head|persoon in akte|person in record)/.test(s)) return { kind: 'principal', side };
+  return { kind: 'other', side };
 }
 
 const asArray = <T,>(x: T | T[] | undefined): T[] => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x]);
@@ -44,44 +49,78 @@ function a2aDate(d: unknown): string | undefined {
   const o = d as Record<string, unknown>;
   const y = +txt(o.Year ?? o.year), m = +txt(o.Month ?? o.month), da = +txt(o.Day ?? o.day);
   if (!y) return undefined;
-  return normalizeDate([da || '', m ? String(m).padStart(2, '0') : '', y].filter(Boolean).length === 3 ? `${y}-${String(m).padStart(2, '0')}-${String(da).padStart(2, '0')}` : m ? `${y}-${String(m).padStart(2, '0')}` : String(y));
+  return normalizeDate(m && da ? `${y}-${String(m).padStart(2, '0')}-${String(da).padStart(2, '0')}` : m ? `${y}-${String(m).padStart(2, '0')}` : String(y));
 }
 
-/** Parse an A2A record (records/show.json) into people keyed by role. */
+export interface A2APerson { pid: string; raw: string; kind: RelKind; side: Side; person: ExtPerson }
+
+/** Parse an A2A record (records/show.json): every person with their relation to the event. */
 export function parseA2A(rec: Record<string, unknown>, recUrl?: string) {
   const root = (rec.A2A ?? rec) as Record<string, unknown>;
   const persons = asArray(root.Person as Record<string, unknown> | Record<string, unknown>[]);
   const rels = asArray(root.RelationEP as Record<string, unknown> | Record<string, unknown>[]);
   const event = (asArray(root.Event as Record<string, unknown>)[0] ?? {}) as Record<string, unknown>;
+  const source = (root.Source ?? {}) as Record<string, unknown>;
   const eventType = txt(event.EventType);
-  const eventDate = a2aDate(event.EventDate);
-  const eventPlace = txt((event.EventPlace as Record<string, unknown> | undefined)?.Place);
+  // marriage records often carry the date on the source (the act) rather than the event
+  const eventDate = a2aDate(event.EventDate) ?? a2aDate(source.SourceDate);
+  const eventYear = +(eventDate?.match(/\d{4}/)?.[0] ?? 0);
+  const eventPlace = txt((event.EventPlace as Record<string, unknown> | undefined)?.Place) || txt((source.SourcePlace as Record<string, unknown> | undefined)?.Place);
+  const isBirth = /geboorte|birth|doop|baptism|naissance|bapt|geburt|taufe/i.test(eventType);
+  const isDeath = /overlijden|death|décès|deces|tod|begraaf|burial|sterbe/i.test(eventType);
   const roleBy = new Map<string, string>();
   for (const r of rels) roleBy.set(txt(r.PersonKeyRef), txt(r.RelationType));
-  const people: { role: ReturnType<typeof roleOf>; person: ExtPerson }[] = [];
+  const people: A2APerson[] = [];
   for (const p of persons) {
     const pid = txt(p['@pid'] ?? p.pid);
     const name = (p.PersonName ?? {}) as Record<string, unknown>;
     const prefix = txt(name.PersonNamePrefixLastName);
     const raw = roleBy.get(pid) ?? txt(p.RelationType);
-    const role = roleOf(raw);
+    const { kind, side } = relInfo(raw);
     const sexRaw = txt(p.Gender).toLowerCase();
     const ext: ExtPerson = {
       ref: pid,
       given: txt(name.PersonNameFirstName),
       surname: [prefix, txt(name.PersonNameLastName)].filter(Boolean).join(' '),
-      sex: /^(man|male|m|homme)/.test(sexRaw) ? 'M' : /^(vrouw|female|f|femme|frau)/.test(sexRaw) ? 'F' : role === 'father' || role === 'groom' ? 'M' : role === 'mother' || role === 'bride' ? 'F' : 'U',
+      sex: /^(man|male|m$|homme|männlich)/.test(sexRaw) ? 'M' : /^(vrouw|female|f$|femme|frau|weiblich)/.test(sexRaw) ? 'F'
+        : kind === 'father' || (kind === 'principal' && side === 'groom') ? 'M' : kind === 'mother' || (kind === 'principal' && side === 'bride') ? 'F' : 'U',
       birthDate: a2aDate(p.BirthDate),
       birthPlace: txt((p.BirthPlace as Record<string, unknown> | undefined)?.Place) || undefined,
       url: recUrl,
       role: raw,
     };
-    // the record's event is the birth/death of its principal
-    if (role === 'principal' && /geboorte|birth|doop|baptism|naissance|bapt/i.test(eventType)) { ext.birthDate ??= eventDate; ext.birthPlace ??= eventPlace || undefined; }
-    if (role === 'deceased') { ext.deathDate = eventDate; ext.deathPlace = eventPlace || undefined; }
-    people.push({ role, person: ext });
+    // an age at the event pins the birth to a two-year window
+    const age = parseInt(txt((p.Age as Record<string, unknown> | undefined)?.PersonAgeLiteral ?? (p.Age as Record<string, unknown> | undefined)?.PersonAgeYears), 10);
+    if (!ext.birthDate && eventYear && age >= 0 && age < 120) ext.birthDate = `BET ${eventYear - age - 1} AND ${eventYear - age}`;
+    if (kind === 'principal' && side === 'main' && isBirth) { ext.birthDate ??= eventDate; ext.birthPlace ??= eventPlace || undefined; }
+    if (kind === 'principal' && side === 'main' && isDeath) { ext.deathDate = eventDate; ext.deathPlace = eventPlace || undefined; }
+    people.push({ pid, raw, kind, side, person: ext });
   }
   return { eventType, eventDate, eventPlace, people };
+}
+
+/**
+ * Relatives of one person in a record, seen from that person. The person searched for
+ * is often not the record's subject: "Father of the groom" in a marriage record gives us
+ * his wife (the groom's mother) and a son, not parents.
+ */
+export function relativesOf(people: A2APerson[], self: A2APerson) {
+  const find = (kind: RelKind, side: Side) => people.filter((p) => p !== self && p.kind === kind && p.side === side).map((p) => p.person);
+  const subject = (side: Side) => find('principal', side)[0];
+  const other = (side: Side): Side => (side === 'groom' ? 'bride' : 'groom');
+  const s = self.side;
+  switch (self.kind) {
+    case 'principal':
+      return {
+        father: find('father', s)[0], mother: find('mother', s)[0],
+        spouses: s === 'main' ? find('partner', 'main') : [subject(other(s)), ...find('partner', s)].filter(Boolean) as ExtPerson[],
+        children: [] as ExtPerson[],
+      };
+    case 'father': return { father: undefined, mother: undefined, spouses: find('mother', s), children: [subject(s)].filter(Boolean) as ExtPerson[] };
+    case 'mother': return { father: undefined, mother: undefined, spouses: find('father', s), children: [subject(s)].filter(Boolean) as ExtPerson[] };
+    case 'partner': return { father: undefined, mother: undefined, spouses: [subject(s)].filter(Boolean) as ExtPerson[], children: [] as ExtPerson[] };
+    default: return { father: undefined, mother: undefined, spouses: [] as ExtPerson[], children: [] as ExtPerson[] };
+  }
 }
 
 export const openarch: Provider = {
@@ -104,33 +143,24 @@ export const openarch: Provider = {
         const rec = await getJson<Record<string, unknown>>(`${API}/records/show.json?archive=${encodeURIComponent(d.archive_code!)}&identifier=${encodeURIComponent(d.identifier!)}&lang=${lang}`, { signal });
         const url = d.url ?? `https://www.openarchieven.nl/${d.archive_code}:${d.identifier}`;
         const parsed = parseA2A(rec, url);
+        // the hit: same person id, else same name (and role if ambiguous)
         const nameOf = fold(d.personname ?? '');
-        // principal = the person whose name was searched (child, groom, bride, deceased)
-        const principalEntry = parsed.people.find((p) => fold(`${p.person.given} ${p.person.surname}`) === nameOf)
-          ?? parsed.people.find((p) => p.role === 'principal' || p.role === 'deceased')
-          ?? parsed.people[0];
-        if (!principalEntry) return;
-        const principal = principalEntry.person;
-        const others = parsed.people.filter((p) => p !== principalEntry);
-        // parents in a marriage record are the parents of the bride or groom: A2A lists them via relation types
-        // like "Vader van de bruidegom"; roleOf maps them to father/mother, so pick those whose surname fits best
-        const sideOk = (raw?: string) => {
-          const r = (raw ?? '').toLowerCase();
-          const ofGroom = /bruidegom|groom|époux|epoux|bräutigam/.test(r), ofBride = !ofGroom && /bruid|bride|épouse|epouse|braut/.test(r);
-          if (principalEntry.role === 'groom') return !ofBride;
-          if (principalEntry.role === 'bride') return !ofGroom;
-          return true;
-        };
-        const father = others.find((p) => p.role === 'father' && sideOk(p.person.role))?.person;
-        const mother = others.find((p) => p.role === 'mother' && sideOk(p.person.role))?.person;
-        const spouse = principalEntry.role === 'groom' ? others.find((p) => p.role === 'bride')?.person : principalEntry.role === 'bride' ? others.find((p) => p.role === 'groom')?.person : others.find((p) => p.role === 'spouse')?.person;
+        const byName = parsed.people.filter((p) => fold(`${p.person.given} ${p.person.surname}`) === nameOf);
+        const self = parsed.people.find((p) => d.pid && p.pid === d.pid)
+          ?? byName.find((p) => p.kind === relInfo(d._relationtype ?? d.relationtype).kind) ?? byName[0]
+          ?? parsed.people.find((p) => p.kind === 'principal') ?? parsed.people[0];
+        if (!self) return;
+        const rel = relativesOf(parsed.people, self);
         const year = d.eventdate?.year;
         const place = asArray(d.eventplace)[0];
+        const subject = self.kind === 'principal' ? undefined : rel.children[0] ?? rel.spouses[0];
+        const roleText = self.kind === 'principal' && self.side === 'main' ? '' : (d.relationtype || self.raw);
         out.push({
-          provider: 'openarch', key: `openarch:${d.archive_code}:${d.identifier}`,
-          title: `${principal.given} ${principal.surname}`.trim(), url,
-          kind: [d.sourcetype || d.eventtype || parsed.eventType, place, year].filter(Boolean).join(', '),
-          principal, father, mother, spouses: spouse ? [spouse] : [], children: [], expandable: false,
+          provider: 'openarch', key: `openarch:${d.archive_code}:${d.identifier}:${self.pid}`,
+          title: `${self.person.given} ${self.person.surname}`.trim(), url,
+          kind: [d.sourcetype || d.eventtype || parsed.eventType, place, year].filter(Boolean).join(', ')
+            + (roleText ? ` · ${roleText}${subject ? `: ${subject.given} ${subject.surname}`.trimEnd() : ''}` : ''),
+          principal: self.person, father: rel.father, mother: rel.mother, spouses: rel.spouses, children: rel.children, expandable: false,
         });
       } catch { /* skip unreadable record */ }
     }));

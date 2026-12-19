@@ -484,7 +484,8 @@ dialog.research-dlg { width: min(760px, calc(100vw - 24px)); }
 .prov input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
 .prov.on { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .prov .cnt { font-size: 11.5px; font-weight: 700; min-width: 18px; padding: 0 5px; height: 18px; line-height: 18px; text-align: center; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
-.providers .btn { margin-left: auto; }
+.providers .btn.primary { margin-left: 0; }
+.providers .btn.ghost { margin-left: auto; }
 .rs-error { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--warn); background: var(--warn-soft); padding: 6px 10px; border-radius: 8px; }
 .rs-error svg { flex: none; margin-top: 1px; }
 .privacy { margin-top: -8px !important; }
@@ -534,3 +535,12 @@ dialog.research-dlg { width: min(760px, calc(100vw - 24px)); }
   .conf small { text-align: left; }
   .cand-actions .expand { margin-left: 0; width: 100%; }
 }
+.prov.off { opacity: .7; cursor: default; }
+.prov .needs { font: inherit; font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px dashed var(--border); background: transparent; color: var(--text-2); cursor: pointer; }
+.prov .needs:hover { color: var(--accent); border-color: var(--accent); }
+.rs-conn { display: grid; gap: 6px; padding: 10px 12px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.rs-conn label { font-size: 13px; font-weight: 600; }
+.rs-conn .row { display: flex; gap: 8px; }
+.rs-conn .row .btn { flex: none; width: auto; }
+.rs-conn input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; }
+.rs-conn small { color: var(--text-2); font-size: 12px; line-height: 1.4; }

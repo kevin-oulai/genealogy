@@ -62,6 +62,8 @@ export interface Provider {
   homepage: string;
   /** Kind of coverage, shown to the user. */
   coverage: string;
+  /** The API sends no CORS headers for third-party sites: browsers reach it only through a proxy. */
+  needsProxy?: boolean;
   search(q: SearchQuery, signal?: AbortSignal): Promise<Candidate[]>;
   /** Fetch ancestors and/or descendants of a person, n generations each way. */
   expand?(ref: string, up: number, down: number, signal?: AbortSignal): Promise<ExtGraph>;

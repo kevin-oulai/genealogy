@@ -10,7 +10,10 @@ import { wikidata } from './providers/wikidata';
 import { wikitree } from './providers/wikitree';
 import type { Candidate, ExtPerson, Provider, SearchQuery } from './types';
 import { ProviderError } from './types';
-import { pool } from './net';
+import { getProxy, pool } from './net';
+
+/** Whether the browser can reach a provider (proxy configured where needed). */
+export const isAvailable = (p: Provider) => !p.needsProxy || !!getProxy();
 
 export const PROVIDERS: Provider[] = [wikitree, openarch, wikidata];
 
@@ -85,6 +88,7 @@ export function externalSearchLinks(q: SearchQuery): { name: string; url: string
   if (q.mother) { fs.set('q.motherGivenName', q.mother.given); fs.set('q.motherSurname', q.mother.surname); }
   return [
     { name: 'FamilySearch', url: `https://www.familysearch.org/search/record/results?${fs}` },
+    { name: 'WikiTree', url: `https://www.wikitree.com/index.php?title=Special:SearchPerson&wpFirst=${g}&wpLast=${s}` },
     { name: 'Geneanet', url: `https://www.geneanet.org/fonds/individus/?go=1&nom=${s}&prenom=${g}${from ? `&type_periode=between&from=${from}&to=${to}` : ''}${place ? `&place__0__=${place}` : ''}` },
     { name: 'Ancestry', url: `https://www.ancestry.com/search/?name=${g}_${s}${mid ? `&birth=${mid}` : ''}` },
     { name: 'MyHeritage', url: `https://www.myheritage.com/research?formId=master&formMode=1&action=query&qname=Name+fn.${g}+ln.${s}${mid ? `&qevents-event1=Event+et.birth+ey.${mid}` : ''}` },

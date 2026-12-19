@@ -1,0 +1,114 @@
+{
+ "Person": [
+  {
+   "@pid": "Person4278883405",
+   "PersonName": {
+    "PersonNameFirstName": "Hendrik Jan",
+    "PersonNameLastName": "Visser"
+   },
+   "Age": {
+    "PersonAgeLiteral": "27"
+   },
+   "BirthPlace": {
+    "Place": "Vorden (Gl)"
+   },
+   "Profession": "bakkersknecht"
+  },
+  {
+   "@pid": "Person4278883406",
+   "PersonName": {
+    "PersonNameFirstName": "Evert Jan",
+    "PersonNameLastName": "Visser"
+   },
+   "Profession": "daghuurder"
+  },
+  {
+   "@pid": "Person4278883407",
+   "PersonName": {
+    "PersonNameFirstName": "Jacoba Johanna",
+    "PersonNameLastName": "Geukhorst"
+   }
+  },
+  {
+   "@pid": "Person4278883408",
+   "PersonName": {
+    "PersonNameFirstName": "Marritje",
+    "PersonNameLastName": "Bolmeijer"
+   },
+   "Age": {
+    "PersonAgeLiteral": "36"
+   },
+   "BirthPlace": {
+    "Place": "Almelo, Stad"
+   },
+   "Profession": "bakster"
+  },
+  {
+   "@pid": "Person4278883409",
+   "PersonName": {
+    "PersonNameFirstName": "Gerrit",
+    "PersonNameLastName": "Bolmeijer"
+   },
+   "Profession": "vrachtvaarder"
+  },
+  {
+   "@pid": "Person4278883410",
+   "PersonName": {
+    "PersonNameFirstName": "Trijntje",
+    "PersonNameLastName": "Hamer"
+   }
+  }
+ ],
+ "Event": {
+  "@eid": "Event1",
+  "EventType": "Huwelijk",
+  "EventPlace": {
+   "Place": "Almelo, Stad"
+  }
+ },
+ "RelationEP": [
+  {
+   "PersonKeyRef": "Person4278883405",
+   "EventKeyRef": "Event1",
+   "RelationType": "Bruidegom"
+  },
+  {
+   "PersonKeyRef": "Person4278883406",
+   "EventKeyRef": "Event1",
+   "RelationType": "Vader van de bruidegom"
+  },
+  {
+   "PersonKeyRef": "Person4278883407",
+   "EventKeyRef": "Event1",
+   "RelationType": "Moeder van de bruidegom"
+  },
+  {
+   "PersonKeyRef": "Person4278883408",
+   "EventKeyRef": "Event1",
+   "RelationType": "Bruid"
+  },
+  {
+   "PersonKeyRef": "Person4278883409",
+   "EventKeyRef": "Event1",
+   "RelationType": "Vader van de bruid"
+  },
+  {
+   "PersonKeyRef": "Person4278883410",
+   "EventKeyRef": "Event1",
+   "RelationType": "Moeder van de bruid"
+  }
+ ],
+ "Source": {
+  "SourcePlace": {
+   "Country": "Nederland",
+   "Place": "Almelo, Stad"
+  },
+  "SourceDate": {
+   "LiteralDate": "31 01 1852",
+   "Year": "1852",
+   "Month": "01",
+   "Day": "31"
+  },
+  "SourceType": "BS Huwelijk"
+ }
+}

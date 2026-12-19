@@ -1,0 +1,90 @@
+{
+ "Person": [
+  {
+   "@pid": "Person3027452996",
+   "PersonName": {
+    "PersonNameFirstName": "Harmen",
+    "PersonNameLastName": "Visser"
+   },
+   "Age": {
+    "PersonAgeLiteral": "56 Jaar"
+   },
+   "BirthPlace": {
+    "Place": "Zutphen"
+   },
+   "Profession": "-scheepstimmerman"
+  },
+  {
+   "@pid": "Person3027452997",
+   "PersonName": {
+    "PersonNameFirstName": "Gerrit Jan",
+    "PersonNameLastName": "Visser"
+   },
+   "Profession": "geen beroep vermeld"
+  },
+  {
+   "@pid": "Person3027452998",
+   "PersonName": {
+    "PersonNameFirstName": "Johanna",
+    "PersonNameLastName": "Berendsen"
+   },
+   "Profession": "geen beroep vermeld"
+  },
+  {
+   "@pid": "Person3027452999",
+   "PersonName": {
+    "PersonNameFirstName": "Jenneken",
+    "PersonNameLastName": "Andriessen"
+   },
+   "Profession": "geen beroep vermeld"
+  }
+ ],
+ "Event": {
+  "@eid": "Event1",
+  "EventType": "Overlijden",
+  "EventDate": {
+   "LiteralDate": "15-03-1851",
+   "Year": "1851",
+   "Month": "03",
+   "Day": "15"
+  },
+  "EventPlace": {
+   "Place": "Zutphen"
+  }
+ },
+ "RelationEP": [
+  {
+   "PersonKeyRef": "Person3027452996",
+   "EventKeyRef": "Event1",
+   "RelationType": "Overledene"
+  },
+  {
+   "PersonKeyRef": "Person3027452997",
+   "EventKeyRef": "Event1",
+   "RelationType": "Vader"
+  },
+  {
+   "PersonKeyRef": "Person3027452998",
+   "EventKeyRef": "Event1",
+   "RelationType": "Moeder"
+  },
+  {
+   "PersonKeyRef": "Person3027452999",
+   "EventKeyRef": "Event1",
+   "RelationType": "other:(ex-)partner"
+  }
+ ],
+ "Source": {
+  "SourcePlace": {
+   "Country": "Nederland",
+   "Place": "Zutphen"
+  },
+  "SourceDate": {
+   "LiteralDate": "17-03-1851",
+   "Year": "1851",
+   "Month": "03",
+   "Day": "17"
+  },
+  "SourceType": "BS Overlijden"
+ }
+}

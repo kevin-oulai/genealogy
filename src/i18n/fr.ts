@@ -352,4 +352,9 @@ export const fr: Record<string, string> = {
   "Notable people worldwide": "Personnalités du monde entier",
   "WikiTree profile": "Fiche WikiTree",
   "Wikidata entry": "Élément Wikidata",
+  "{name} only accepts requests from its own website. Set up a connection proxy to search it from here.": "{name} n’accepte que les requêtes de son propre site. Configurez un proxy de connexion pour le consulter d’ici.",
+  "needs proxy": "proxy requis",
+  "Connection settings": "Paramètres de connexion",
+  "Connection proxy": "Proxy de connexion",
+  "Some sources (WikiTree) only answer their own website. A small proxy you control relays the request; see the README for a ready-made Supabase function. Leave empty to disable.": "Certaines sources (WikiTree) ne répondent qu’à leur propre site. Un petit proxy que vous contrôlez relaie la requête ; voir le README pour une fonction Supabase prête à l’emploi. Laissez vide pour désactiver.",
 };
