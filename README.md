@@ -68,10 +68,10 @@ Family graphs are not trees (two parents, several partners, cousin marriages), s
 
 ```sh
 supabase functions deploy cors-proxy --no-verify-jwt
-supabase secrets set ALLOWED_ORIGINS="https://<user>.github.io,http://localhost:5173"   # optional
+supabase secrets set ALLOWED_ORIGINS="https://<user>.github.io,http://localhost:5173"   # optional override
 ```
 
-Then either paste `https://<project>.supabase.co/functions/v1/cors-proxy` into **Research → ⚙ Connection settings** (stored per browser) or build with `VITE_CORS_PROXY` set to it.
+The deployed relay is baked into production builds via `.env.production` (`VITE_CORS_PROXY`). It can be overridden per browser in **Research → ⚙ Connection settings**. By default it only accepts requests from the GitHub Pages origin and localhost.
 
 ## Development
 

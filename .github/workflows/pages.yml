@@ -27,9 +27,6 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-        env:
-          # optional: set a repository variable to bake in the WikiTree relay
-          VITE_CORS_PROXY: ${{ vars.VITE_CORS_PROXY }}
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:

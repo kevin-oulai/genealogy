@@ -6,10 +6,12 @@
 // Use:     https://<project>.supabase.co/functions/v1/cors-proxy  (paste into
 //          the app's research panel → Connection settings, or build with
 //          VITE_CORS_PROXY set to it)
-// Optional secret ALLOWED_ORIGINS="https://you.github.io,http://localhost:5173"
+// Origins: the defaults below, or override with the ALLOWED_ORIGINS secret
+// (comma-separated; "*" allows any origin).
 
 const TARGETS = new Set(['api.wikitree.com']);
-const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const DEFAULT_ORIGINS = 'https://kevin-oulai.github.io,http://localhost:5173,http://localhost:4173';
+const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || DEFAULT_ORIGINS).split(',').map((s) => s.trim()).filter((s) => s && s !== '*');
 const MAX_BODY = 16_000;
 
 const cors = (origin: string | null) => {
