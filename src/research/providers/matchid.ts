@@ -41,7 +41,7 @@ export function mPlace(l?: MLocation): string | undefined {
   const country = l.country ?? (l.countryCode === 'FRA' ? 'France' : undefined);
   const place = [city, country].filter(Boolean).join(', ') || undefined;
   if (place && l.latitude !== undefined && l.longitude !== undefined) {
-    seedGeo(place, { lat: l.latitude, lon: l.longitude, cc: l.countryCode === 'FRA' ? 'fr' : undefined, approx: !city });
+    seedGeo(place, { lat: l.latitude, lon: l.longitude, cc: l.countryCode === 'FRA' ? 'fr' : undefined, approx: !city, ...(l.departmentCode && l.countryCode === 'FRA' ? { dept: l.departmentCode } : {}) });
   }
   return place;
 }

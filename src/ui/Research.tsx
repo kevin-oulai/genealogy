@@ -14,7 +14,9 @@ import { fullName, lifespan } from '../model/people';
 import { formatDate } from '../model/dates';
 import type { TreeData } from '../model/types';
 import { useStore } from '../store/store';
-import { useT, type Vars } from '../i18n';
+import { useT } from '../i18n';
+import { EvidenceList } from './Evidence';
+import { ActReader } from './ActReader';
 import { Dialog, MiniAvatar } from './common';
 import type { Estimates } from '../research/estimate';
 import { completeness, researchPlan, type Task } from '../research/plan';
@@ -26,12 +28,11 @@ import { docQuery, newspaperRelevance, searchNewspapers, type DocHit } from '../
 import { suggestRecords } from '../research/records';
 import { geocodeMany, setGeoLanguage } from '../research/geo';
 import { searchWindow } from '../research/estimate';
-import type { Evidence } from '../research/match';
 import { ProviderError, type ExtGraph, type ExtPerson, type Provider } from '../research/types';
 import { setWikidataLanguage } from '../research/providers/wikidata';
 import { setOpenArchLanguage } from '../research/providers/openarch';
 
-type T = ReturnType<typeof useT>;
+export type T = ReturnType<typeof useT>;
 const LS_PROV = 'roots:providers';
 /** Source ids known when the selection was saved: sources added later start enabled. */
 const KNOWN_V1 = ['wikitree', 'openarch', 'wikidata'];
@@ -316,6 +317,8 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
 
       {(news.state === 'running' || news.hits.length > 0) && <NewsSection news={news} id={id} t={t} />}
 
+      {(records.country === 'fr' || !records.country) && <ActReader id={id} estimates={estimates} t={t} />}
+
       {records.country && <RecordsSection r={records} t={t} />}
 
       <section>
@@ -509,32 +512,9 @@ function confidence(p: number, t: T): { label: string; cls: string } {
   return { label: t('Unlikely'), cls: 'low' };
 }
 
-const FIELD: Record<string, string> = { given: 'First name', surname: 'Surname', sex: 'Sex', birth: 'Birth', death: 'Death', birthplace: 'Birthplace', deathplace: 'Place of death', father: 'Father', mother: 'Mother', spouse: 'Partner',
-  timeline: 'Timeline', corroboration: 'Other sources', name: 'Name', relative: 'Relative', place: 'Place', event: 'Event', age: 'Age', date: 'Date' };
-
-/** Translate the enumerated values inside evidence (agreement level, relative role, how a name was found). */
-function evText(v: Vars, t: T): Vars {
-  const o = { ...v };
-  for (const k of ['level', 'role', 'how'] as const) if (o[k] !== undefined) o[k] = t(String(o[k]));
-  return o;
-}
-
 function extLine(e: ExtPerson, t: T) {
   const b = e.birthDate ? formatDate(e.birthDate) : '', d = e.deathDate ? formatDate(e.deathDate) : '';
   return [b || d ? `${b}${d ? ` – ${d}` : ''}` : '', e.birthPlace].filter(Boolean).join(' · ') || t('no dates');
-}
-
-function EvidenceList({ ev, t }: { ev: Evidence[]; t: T }) {
-  return (
-    <ul className="evidence">
-      {ev.map((e, i) => (
-        <li key={i} className={e.weight > 0.5 ? 'pos' : e.weight < -0.5 ? 'neg' : 'neu'}>
-          <span className="w">{e.weight > 0 ? '+' : ''}{e.weight.toFixed(1)}</span>
-          <b>{t(FIELD[e.field] ?? e.field)}</b> {t(e.key, evText(e.vars, t))}
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 function CandidateCard({ idn, id, t, onGo }: { idn: Identity; id: string; t: T; onGo: (id: string) => void }) {

@@ -19,10 +19,11 @@ describe('i18n', () => {
       // strings that reach t() indirectly: evidence keys, source descriptions, record definitions, label maps
       for (const m of src.matchAll(/\bE\(\s*'\w+',\s*[^,]+,\s*'((?:\\.|[^'\\])*)'/g)) keys.add(m[1].replace(/\\'/g, "'"));
       for (const m of src.matchAll(/\b(?:title|detail|description|coverage|kind|reason): '([A-Z](?:\\.|[^'\\])*)'/g)) if (!/\$\{/.test(m[1])) keys.add(m[1].replace(/\\'/g, "'"));
-      for (const m of src.matchAll(/const (?:FIELD|FACT_LABEL|STATUS_LABEL|KIND_LABEL)\b[^=]*=\s*\{([^}]*)\}/g)) for (const v of m[1].matchAll(/:\s*'([^']+)'/g)) keys.add(v[1]);
+      for (const m of src.matchAll(/\bkey: '([A-Z][^'\\]{12,})'/g)) keys.add(m[1]);
+      for (const m of src.matchAll(/const (?:FIELD|FACT_LABEL|STATUS_LABEL|KIND_LABEL|TYPE_LABEL|ROLE_LABEL|ACT_FIELD|ACT_STATUS)\b[^=]*=\s*\{([^}]*)\}/g)) for (const v of m[1].matchAll(/:\s*'([^']+)'/g)) keys.add(v[1]);
     }
     // enumerated values substituted into evidence sentences
-    for (const k of ['{place}, {km} km away', '{place}, another country', 'full name', 'initial', 'surname first', 'as Mrs.', 'father', 'mother', 'spouse', 'child', 'sibling', 'exact', 'equivalent', 'phonetic', 'similar', 'different']) keys.add(k);
+    for (const k of ['No birth date found: the registration date is used (births were declared within three days).', 'No date of death found: the registration date is used.', 'Civil registration act', '{place}, {km} km away', '{place}, another country', 'full name', 'initial', 'surname first', 'as Mrs.', 'father', 'mother', 'spouse', 'child', 'sibling', 'exact', 'equivalent', 'phonetic', 'similar', 'different']) keys.add(k);
     expect(keys.size).toBeGreaterThan(200);
     for (const [name, dict] of Object.entries({ fr, es, de })) {
       const missing = [...keys].filter((k) => !(k in dict));

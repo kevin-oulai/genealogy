@@ -8,4 +8,5 @@ export const en: Record<string, string> = {
   '{count} unlikely results|one': '{count} unlikely result',
   '{count} generations|one': '{count} generation',
   '{count} data issues|one': '{count} data issue',
+  "Add {count} facts and save the act as a source|one": "Add 1 fact and save the act as a source",
 };

@@ -24,6 +24,8 @@ export interface GeoPoint {
   cc?: string;
   /** First-level region (US state, French région…), as Nominatim names it. */
   region?: string;
+  /** French département code ("59", "2A", "974") when known. */
+  dept?: string;
   /** Resolved from a broader part of the place string: treat distances loosely. */
   approx?: boolean;
 }
@@ -100,7 +102,7 @@ function throttled<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-interface NomHit { lat: string; lon: string; address?: { country_code?: string; state?: string; region?: string } }
+interface NomHit { lat: string; lon: string; address?: { country_code?: string; state?: string; region?: string; 'ISO3166-2-lvl6'?: string } }
 async function nominatim(q: string, signal?: AbortSignal): Promise<GeoPoint | null> {
   const url = `${NOMINATIM}?format=jsonv2&limit=1&addressdetails=1&accept-language=${lang}&q=${encodeURIComponent(q)}`;
   const res = await throttled(() => (signal?.aborted ? Promise.reject(new DOMException('aborted', 'AbortError')) : fetch(url, { signal })));
@@ -108,7 +110,10 @@ async function nominatim(q: string, signal?: AbortSignal): Promise<GeoPoint | nu
   const hits = (await res.json()) as NomHit[];
   const h = hits[0];
   if (!h) return null;
-  return { lat: +h.lat, lon: +h.lon, cc: h.address?.country_code, region: h.address?.state ?? h.address?.region };
+  const g: GeoPoint = { lat: +h.lat, lon: +h.lon, cc: h.address?.country_code, region: h.address?.state ?? h.address?.region };
+  const d = /^FR-(\w{2,3})$/.exec(h.address?.['ISO3166-2-lvl6'] ?? '');
+  if (d) g.dept = d[1];
+  return g;
 }
 
 const inflight = new Map<string, Promise<GeoPoint | null>>();
