@@ -66,6 +66,7 @@ export const wikitree: Provider = {
   homepage: 'https://www.wikitree.com',
   // api.wikitree.com only allows wikitree.com origins (verified Dec 2026)
   needsProxy: true,
+  sourceType: 'tree',
   coverage: 'Worldwide, ~40 million profiles',
 
   async search(q: SearchQuery, signal) {

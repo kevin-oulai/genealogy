@@ -1,5 +1,5 @@
 // CORS relay for genealogy APIs that only allow their own website as origin
-// (currently WikiTree). Deliberately narrow: an allowlist of target hosts,
+// (currently WikiTree and the matchID INSEE deaths API). Deliberately narrow: an allowlist of target hosts,
 // GET/POST only, no cookies, small bodies, and only the app's origins.
 //
 // Deploy:  supabase functions deploy cors-proxy --no-verify-jwt
@@ -9,7 +9,7 @@
 // Origins: the defaults below, or override with the ALLOWED_ORIGINS secret
 // (comma-separated; "*" allows any origin).
 
-const TARGETS = new Set(['api.wikitree.com']);
+const TARGETS = new Set(['api.wikitree.com', 'deces.matchid.io']);
 const DEFAULT_ORIGINS = 'https://kevin-oulai.github.io,http://localhost:5173,http://localhost:4173';
 const ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || DEFAULT_ORIGINS).split(',').map((s) => s.trim()).filter((s) => s && s !== '*');
 const MAX_BODY = 16_000;

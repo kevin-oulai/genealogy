@@ -4,6 +4,7 @@
  * ancestries often available. Queried through the entity search API and
  * the SPARQL endpoint.
  */
+import { seedGeo } from '../geo';
 import { getJson } from '../net';
 import type { Candidate, ExtGraph, ExtPerson, Provider, SearchQuery } from '../types';
 
@@ -40,14 +41,20 @@ const PERSON_FIELDS = `
   OPTIONAL { ?p wdt:P734 ?fn . }
   OPTIONAL { ?p p:P569/psv:P569 ?bv . ?bv wikibase:timeValue ?birth ; wikibase:timePrecision ?bprec . }
   OPTIONAL { ?p p:P570/psv:P570 ?dv . ?dv wikibase:timeValue ?death ; wikibase:timePrecision ?dprec . }
-  OPTIONAL { ?p wdt:P19 ?bplace . }
-  OPTIONAL { ?p wdt:P20 ?dplace . }
+  OPTIONAL { ?p wdt:P19 ?bplace . OPTIONAL { ?bplace wdt:P625 ?bcoord . } }
+  OPTIONAL { ?p wdt:P20 ?dplace . OPTIONAL { ?dplace wdt:P625 ?dcoord . } }
   OPTIONAL { ?p wdt:P21 ?sex . }
   OPTIONAL { ?p wdt:P22 ?father . }
   OPTIONAL { ?p wdt:P25 ?mother . }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "${'${LANG}'},en,fr,de,es,it,nl". }`;
 
-const SELECT = 'SELECT ?p ?pLabel ?gnLabel ?fnLabel ?birth ?bprec ?death ?dprec ?bplaceLabel ?dplaceLabel ?sex ?father ?mother';
+const SELECT = 'SELECT ?p ?pLabel ?gnLabel ?fnLabel ?birth ?bprec ?death ?dprec ?bplaceLabel ?dplaceLabel ?bcoord ?dcoord ?sex ?father ?mother';
+
+/** "Point(lon lat)" → geo cache, so distances work for Wikidata places without geocoding. */
+function seedPoint(label?: string, wkt?: string) {
+  const m = wkt?.match(/Point\(([-\d.]+) ([-\d.]+)\)/);
+  if (label && m && !/^Q\d+$/.test(label)) seedGeo(label, { lat: +m[2], lon: +m[1] });
+}
 
 function rows2people(rows: Binding[]): Record<string, ExtPerson> {
   const out: Record<string, ExtPerson> = {};
@@ -64,6 +71,8 @@ function rows2people(rows: Binding[]): Record<string, ExtPerson> {
       if (parts.length > 1 && !/\b(of|de|von|van|d'|I|V|X)\b/.test(label)) { surname = parts.pop()!; given = parts.join(' '); } else given = label;
     } else if (!given) given = label.replace(new RegExp(`\\s*${surname}$`), '');
     const sexQ = qid(v(b, 'sex'));
+    seedPoint(v(b, 'bplaceLabel'), v(b, 'bcoord'));
+    seedPoint(v(b, 'dplaceLabel'), v(b, 'dcoord'));
     out[id] = {
       ref: id, given, surname,
       sex: sexQ === 'Q6581097' ? 'M' : sexQ === 'Q6581072' ? 'F' : 'U',
@@ -86,6 +95,9 @@ export const wikidata: Provider = {
   description: 'Open knowledge base; best for notable people, nobility and royalty.',
   homepage: 'https://www.wikidata.org',
   coverage: 'Notable people worldwide',
+  sourceType: 'kb',
+  // notable people are mostly in Wikidata from the 15th century to ~2000 births
+  relevance: (q) => (q.birth && q.birth.from > 1990 ? { ok: false, reason: 'Born too recently to be in an encyclopedia' } : { ok: true }),
 
   async search(q: SearchQuery, signal) {
     const name = `${q.given.split(/\s+/)[0]} ${q.surname}`.trim();

@@ -1,0 +1,4 @@
+{"response":{"total":2,"persons":[
+{"score":0,"source":"2017","id":"q3L__ElS5sWJ","name":{"first":["Jean"],"last":"Dupont"},"sex":"M","birth":{"date":"19201113","location":{"city":"Saint-Girons","code":"09261","departmentCode":"09","country":"France","countryCode":"FRA","latitude":42.9804787,"longitude":1.1642975}},"death":{"date":"20170212","certificateId":"165","age":96,"location":{"city":"Castres","code":"81065","departmentCode":"81","country":"France","countryCode":"FRA","latitude":43.6139434,"longitude":2.2408303}}},
+{"score":0,"source":"2002","id":"x9","name":{"first":["Jean","Lucien"],"last":"Dupont"},"sex":"M","birth":{"date":"19200000","location":{"city":["Paris","Paris 14e Arrondissement"],"country":"France","countryCode":"FRA","latitude":48.8331,"longitude":2.3264}},"death":{"date":"20020100","location":{"country":"Algérie","countryCode":"DZA"}}}
+]}}

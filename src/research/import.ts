@@ -13,6 +13,7 @@ import type { Person, Source, TreeData } from '../model/types';
 import { scoreMatch, type Person4Match } from './match';
 import type { Candidate, ExtGraph, ExtPerson } from './types';
 import type { Estimates } from './estimate';
+import type { FusedFact } from './crosscheck';
 import { searchWindow } from './estimate';
 
 /** Minimum probability to treat an existing relative as the same person. */
@@ -209,4 +210,24 @@ export function candidateGraph(c: Candidate): ExtGraph {
   // relatives beyond those listed are not part of a single record
   for (const x of Object.values(people)) if (x !== p) { delete x.fatherRef; delete x.motherRef; delete x.spouseRefs; }
   return { provider: c.provider, people };
+}
+
+/**
+ * Write fused facts (dates and places the sources agree on) into the
+ * person, citing every source that supports each one. Only facts that are
+ * new or more precise than what the tree holds are applied.
+ */
+export function applyFacts(t: TreeData, id: string, facts: FusedFact[]): number {
+  const p = t.persons[id];
+  if (!p) return 0;
+  let n = 0;
+  for (const f of facts) {
+    if (f.status !== 'new' && f.status !== 'refines') continue;
+    const ev = f.field === 'birth' || f.field === 'birthPlace' ? (p.birth ??= {}) : f.field === 'death' || f.field === 'deathPlace' ? (p.death ??= {}) : null;
+    if (!ev) continue;
+    if (f.field === 'birth' || f.field === 'death') ev.date = f.value; else ev.place = f.value;
+    n++;
+    for (const s of f.sources) addSource(p, citation(s.member.principal, s.member.provider, s.member.providerName));
+  }
+  return n;
 }

@@ -544,3 +544,50 @@ dialog.research-dlg { width: min(760px, calc(100vw - 24px)); }
 .rs-conn .row .btn { flex: none; width: auto; }
 .rs-conn input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; }
 .rs-conn small { color: var(--text-2); font-size: 12px; line-height: 1.4; }
+
+/* ---------- research: cross-check, newspapers, records ---------- */
+.prov .skip { color: var(--text-3); }
+.prov.skipped { opacity: .75; }
+.rs-skipped { margin: 0; }
+.refining { display: flex; align-items: center; gap: 6px; margin: 0; }
+.corrob { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); padding: 6px 8px; border-radius: 8px; background: var(--accent-soft); }
+.corrob svg { color: var(--accent); flex: none; }
+.corrob .src { padding: 1px 8px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+.corrob a { color: inherit; }
+.facts { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 12px; padding: 12px; display: grid; gap: 10px; background: var(--surface); }
+.facts header { display: grid; gap: 2px; }
+.facts .rs-h, .news .rs-h, .records .rs-h { display: flex; align-items: center; gap: 6px; }
+.facts table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.facts th, .facts td { text-align: left; padding: 6px 6px; border-top: 1px solid var(--border); vertical-align: top; }
+.facts thead th { border-top: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 600; }
+.facts tbody th { font-weight: 600; color: var(--text-2); white-space: nowrap; }
+.facts td small { display: block; color: var(--text-3); font-size: 11.5px; }
+.facts td small.alt { color: var(--warn); }
+.facts .st { display: inline-block; font-size: 11.5px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; background: var(--surface-2); color: var(--text-2); }
+.facts .st.confirms { background: var(--accent-soft); color: var(--accent); }
+.facts .st.new, .facts .st.refines { background: color-mix(in srgb, var(--accent-2) 18%, transparent); color: var(--text); }
+.facts .st.conflict { background: var(--danger-soft); color: var(--danger); }
+.facts tr.conflict td b { color: var(--danger); }
+@media (max-width: 560px) {
+  .facts thead { display: none; }
+  .facts tr { display: grid; grid-template-columns: 1fr auto; padding: 6px 0; border-top: 1px solid var(--border); }
+  .facts th, .facts td { border: 0; padding: 2px 4px; }
+  .facts tbody th { grid-column: 1 / -1; }
+}
+.news, .records { display: grid; gap: 8px; }
+.news .rs-h, .records .rs-h { margin-top: 4px; }
+.snippet { margin: 0; padding: 8px 10px; border-left: 3px solid var(--border-strong); background: var(--surface-2); border-radius: 0 8px 8px 0; font-family: Georgia, 'Times New Roman', serif; font-size: 13.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.snippet mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); border-radius: 3px; padding: 0 2px; }
+.snippet mark.relative { background: color-mix(in srgb, var(--accent-2) 30%, transparent); }
+.snippet mark.place { background: color-mix(in srgb, #3b82f6 22%, transparent); }
+.snippet mark.event, .snippet mark.age { background: color-mix(in srgb, var(--warn) 25%, transparent); }
+.news-card .kind { font-weight: 600; }
+.news-card .kind.death { color: var(--text); }
+.rec-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rec-list li { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 3px; background: var(--surface); }
+.rec-list .rec-h { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.rec-list .rec-h a { color: var(--text-3); display: inline-flex; }
+.rec-list small { color: var(--text-2); font-size: 12.5px; line-height: 1.4; }
+.rec-list .auto { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.rec-list .when { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.rec-list .when span { font-size: 11.5px; padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); font-variant-numeric: tabular-nums; }

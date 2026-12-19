@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { produce } from 'immer';
-import { ArrowLeft, Check, ChevronDown, ExternalLink, Loader2, Search, Telescope, TriangleAlert, Users, UserPlus, Link2, GitBranch, Heart, AlertOctagon, Settings2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ExternalLink, Loader2, Search, Telescope, TriangleAlert, Users, UserPlus, Link2, GitBranch, Heart, AlertOctagon, Settings2, MinusCircle, ShieldCheck, Plus, Newspaper, Landmark } from 'lucide-react';
 import { fullName, lifespan } from '../model/people';
 import { formatDate } from '../model/dates';
 import type { TreeData } from '../model/types';
@@ -19,18 +19,34 @@ import { Dialog, MiniAvatar } from './common';
 import type { Estimates } from '../research/estimate';
 import { completeness, researchPlan, type Task } from '../research/plan';
 import { getProxy, setProxy } from '../research/net';
-import { PROVIDERS, isAvailable, buildQuery, externalSearchLinks, findRecords, type ProviderOutcome, type RankedCandidate } from '../research/index';
-import { candidateGraph, importGraph, type ImportReport } from '../research/import';
+import { PROVIDERS, isAvailable, buildQuery, externalSearchLinks, findRecords, placesToGeocode, rescore, researchContext, type ProviderOutcome, type RankedCandidate, type ResearchContext } from '../research/index';
+import { applyFacts, candidateGraph, importGraph, type ImportReport } from '../research/import';
+import { fuseFacts, groupIdentities, type FactField, type FusedFact, type Identity } from '../research/crosscheck';
+import { docQuery, newspaperRelevance, searchNewspapers, type DocHit } from '../research/newspapers';
+import { suggestRecords } from '../research/records';
+import { geocodeMany, setGeoLanguage } from '../research/geo';
+import { searchWindow } from '../research/estimate';
+import type { Evidence } from '../research/match';
 import { ProviderError, type ExtGraph, type ExtPerson, type Provider } from '../research/types';
 import { setWikidataLanguage } from '../research/providers/wikidata';
 import { setOpenArchLanguage } from '../research/providers/openarch';
 
 type T = ReturnType<typeof useT>;
 const LS_PROV = 'roots:providers';
+/** Source ids known when the selection was saved: sources added later start enabled. */
+const KNOWN_V1 = ['wikitree', 'openarch', 'wikidata'];
+const ALL_SOURCES = () => [...PROVIDERS.map((p) => p.id), 'news'];
 const loadEnabled = (): Set<string> => {
-  try { const v = JSON.parse(localStorage.getItem(LS_PROV) ?? 'null'); if (Array.isArray(v)) return new Set(v); } catch { /* ignore */ }
-  return new Set(PROVIDERS.map((p) => p.id));
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_PROV) ?? 'null') as string[] | { on: string[]; seen: string[] } | null;
+    if (v) {
+      const on = Array.isArray(v) ? v : v.on, seen = Array.isArray(v) ? KNOWN_V1 : v.seen;
+      return new Set([...on, ...ALL_SOURCES().filter((id) => !seen.includes(id))]);
+    }
+  } catch { /* ignore */ }
+  return new Set(ALL_SOURCES());
 };
+const saveEnabled = (s: Set<string>) => { try { localStorage.setItem(LS_PROV, JSON.stringify({ on: [...s], seen: ALL_SOURCES() })); } catch { /* ignore */ } };
 
 export function ResearchDialog({ personId, estimates, onClose }: { personId: string | null; estimates: Estimates; onClose: () => void }) {
   const t = useT();
@@ -124,7 +140,15 @@ function genName(g: number, t: T) {
 
 // ------------------------------------------------------------------ person
 
-interface Status { state: 'idle' | 'running' | 'done' | 'error'; count?: number; error?: string }
+interface Status { state: 'idle' | 'running' | 'done' | 'error' | 'skipped'; count?: number; error?: string; note?: string }
+interface NewsState { state: 'idle' | 'running' | 'done' | 'error' | 'skipped'; hits: DocHit[]; note?: string }
+
+/** Pseudo-provider chip for the newspaper miner (not a person source). */
+const NEWS = {
+  id: 'news', name: 'US newspapers',
+  description: 'Library of Congress, Chronicling America: US newspapers 1770–1963, read for mentions of the person and their family.',
+  coverage: 'United States, 1770–1963',
+};
 
 function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string; tree: TreeData; estimates: Estimates; t: T; onClose: () => void; onGo: (id: string) => void }) {
   const p = tree.persons[id];
@@ -133,11 +157,27 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
   const [showConn, setShowConn] = useState(false);
   const [status, setStatus] = useState<Record<string, Status>>({});
   const [results, setResults] = useState<RankedCandidate[]>([]);
+  const [news, setNews] = useState<NewsState>({ state: 'idle', hits: [] });
+  const [refining, setRefining] = useState(false);
   const [running, setRunning] = useState(false);
   const [showUnlikely, setShowUnlikely] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const live = useRef<RankedCandidate[]>([]);
   const q = useMemo(() => buildQuery(tree, id, estimates), [tree, id, estimates]);
   const links = useMemo(() => externalSearchLinks(q), [q]);
+  const records = useMemo(() => suggestRecords(tree, id, estimates), [tree, id, estimates]);
+  const identities = useMemo(() => groupIdentities(results), [results]);
+  const facts = useMemo(() => (identities[0] && identities[0].probability >= 0.6 ? fuseFacts(tree, id, identities[0]) : []), [identities, tree, id]);
+
+  const runNews = (ctx: ResearchContext, ac: AbortController) => {
+    const dq = docQuery(ctx, { death: searchWindow(estimates.death.get(id)) ?? undefined });
+    const rel = newspaperRelevance(ctx, dq);
+    if (!rel.ok) { setNews({ state: 'skipped', hits: [], note: rel.reason }); return; }
+    setNews({ state: 'running', hits: [] });
+    searchNewspapers(ctx, dq, ac.signal)
+      .then((hits) => { if (!ac.signal.aborted) setNews({ state: 'done', hits }); })
+      .catch((e) => { if (!ac.signal.aborted) setNews({ state: 'error', hits: [], note: e instanceof ProviderError && (e.kind === 'cors' || e.kind === 'network') ? t('Could not reach {name}. You may be offline, or the service blocked the request.', { name: t(NEWS.name) }) : t('{name} returned an error ({detail}).', { name: t(NEWS.name), detail: (e as Error).message }) }); });
+  };
 
   const run = async () => {
     abort.current?.abort();
@@ -145,21 +185,37 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
     abort.current = ac;
     setWikidataLanguage(t.locale);
     setOpenArchLanguage(t.locale);
+    setGeoLanguage(t.locale);
     const provs = PROVIDERS.filter((x) => enabled.has(x.id) && isAvailable(x));
     setRunning(true);
     setResults([]);
+    live.current = [];
     setStatus(Object.fromEntries(provs.map((x) => [x.id, { state: 'running' }])));
+    // use the tree as it is now (the user may have just added someone)
+    const st = useStore.getState().tree;
+    const ctx = researchContext(st, id, estimates);
+    if (enabled.has(NEWS.id)) runNews(ctx, ac); else setNews({ state: 'idle', hits: [] });
     try {
-      // use the tree as it is now (the user may have just added someone)
-      const st = useStore.getState().tree;
       await findRecords(st, id, estimates, provs, ac.signal, (o: ProviderOutcome, partial) => {
         if (ac.signal.aborted) return;
         const unreachable = o.error instanceof ProviderError && (o.error.kind === 'cors' || o.error.kind === 'network');
-        setStatus((s) => ({ ...s, [o.provider.id]: o.ok ? { state: 'done', count: o.count } : { state: 'error', error: unreachable ? '\u0000' + o.provider.name : errorText(o.error, o.provider, t) } }));
+        setStatus((s) => ({ ...s, [o.provider.id]: o.skipped ? { state: 'skipped', note: o.skipped } : o.ok ? { state: 'done', count: o.count } : { state: 'error', error: unreachable ? '\u0000' + o.provider.name : errorText(o.error, o.provider, t) } }));
+        live.current = partial;
         setResults(partial);
       });
+      if (!ac.signal.aborted) setRunning(false);
+      // sharpen place comparisons with coordinates (rate-limited geocoder), re-ranking as answers arrive
+      const places = placesToGeocode(ctx, live.current);
+      if (places.length && !ac.signal.aborted) {
+        setRefining(true);
+        await geocodeMany(places, 10, ac.signal, () => {
+          if (ac.signal.aborted) return;
+          live.current = rescore(ctx, live.current);
+          setResults(live.current);
+        });
+        if (!ac.signal.aborted) setRefining(false);
+      }
     } catch { /* aborted */ }
-    if (!ac.signal.aborted) setRunning(false);
   };
 
   useEffect(() => { run(); return () => abort.current?.abort(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -167,13 +223,17 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
   const toggle = (pid: string) => setEnabled((s) => {
     const n = new Set(s);
     if (n.has(pid)) n.delete(pid); else n.add(pid);
-    try { localStorage.setItem(LS_PROV, JSON.stringify([...n])); } catch { /* ignore */ }
+    saveEnabled(n);
     return n;
   });
 
-  const likely = results.filter((r) => r.match.probability >= 0.05);
-  const unlikely = results.filter((r) => r.match.probability < 0.05);
+  const likely = identities.filter((r) => r.probability >= 0.05);
+  const unlikely = identities.filter((r) => r.probability < 0.05);
   const birthText = p.birth?.date ? formatDate(p.birth.date) : q.birth ? t('{from}–{to} (estimated)', { from: q.birth.from, to: q.birth.to }) : null;
+  const chips: { id: string; name: string; description: string; coverage: string; ok: boolean; st?: Status }[] = [
+    ...PROVIDERS.map((prov) => ({ id: prov.id, name: prov.name, description: prov.description, coverage: prov.coverage, ok: isAvailable(prov), st: status[prov.id] })),
+    { ...NEWS, ok: true, st: news.state === 'idle' ? undefined : { state: news.state, count: news.hits.length, note: news.note, error: news.state === 'error' ? news.note : undefined } },
+  ];
 
   return (
     <div className="dlg-body research">
@@ -188,23 +248,25 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
       </div>
 
       <div className="providers" role="group" aria-label={t('Sources to search')}>
-        {PROVIDERS.map((prov) => {
-          const st = status[prov.id];
-          const ok = isAvailable(prov);
+        {chips.map((c) => {
+          const st = c.st;
+          const on = enabled.has(c.id) && c.ok;
           return (
-            <label key={prov.id} className={`prov ${enabled.has(prov.id) && ok ? 'on' : ''} ${ok ? '' : 'off'} ${st?.state ?? ''}`}
-              title={ok ? `${t(prov.description)} — ${t(prov.coverage)}` : t('{name} only accepts requests from its own website. Set up a connection proxy to search it from here.', { name: prov.name })}>
-              <input type="checkbox" checked={enabled.has(prov.id) && ok} disabled={!ok} onChange={() => toggle(prov.id)} />
-              <span className="nm">{prov.name}</span>
-              {!ok && <button type="button" className="needs" onClick={(e) => { e.preventDefault(); setShowConn(true); }}>{t('needs proxy')}</button>}
+            <label key={c.id} className={`prov ${on ? 'on' : ''} ${c.ok ? '' : 'off'} ${st?.state ?? ''}`}
+              title={!c.ok ? t('{name} only accepts requests from its own website. Set up a connection proxy to search it from here.', { name: c.name })
+                : st?.state === 'skipped' ? `${t('Not searched')}: ${t(st.note ?? '')}` : `${t(c.description)} — ${t(c.coverage)}`}>
+              <input type="checkbox" checked={on} disabled={!c.ok} onChange={() => toggle(c.id)} />
+              <span className="nm">{t(c.name)}</span>
+              {!c.ok && <button type="button" className="needs" onClick={(e) => { e.preventDefault(); setShowConn(true); }}>{t('needs proxy')}</button>}
               {st?.state === 'running' && <Loader2 size={14} className="spin" aria-label={t('Searching…')} />}
               {st?.state === 'done' && <span className="cnt">{st.count}</span>}
+              {st?.state === 'skipped' && <MinusCircle size={14} className="skip" aria-label={`${t('Not searched')}: ${t(st.note ?? '')}`} />}
               {st?.state === 'error' && <TriangleAlert size={14} color="var(--warn)" aria-label={st.error?.replace('\u0000', '') ?? ''} />}
             </label>
           );
         })}
         <button className="btn sm ghost" onClick={() => setShowConn((v) => !v)} aria-expanded={showConn} aria-label={t('Connection settings')} title={t('Connection settings')}><Settings2 size={14} /></button>
-        <button className="btn sm primary" onClick={run} disabled={running || !PROVIDERS.some((x) => enabled.has(x.id) && isAvailable(x))}>
+        <button className="btn sm primary" onClick={run} disabled={running || !chips.some((c) => enabled.has(c.id) && c.ok)}>
           {running ? <Loader2 size={14} className="spin" /> : <Search size={14} />} {running ? t('Searching…') : t('Search again')}
         </button>
       </div>
@@ -223,28 +285,38 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
         const errs = Object.entries(status).filter(([, s]) => s.state === 'error');
         const unreachable = errs.filter(([, s]) => s.error?.startsWith('\u0000'));
         const other = errs.filter(([, s]) => !s.error?.startsWith('\u0000'));
+        const skipped = chips.filter((c) => c.st?.state === 'skipped' && enabled.has(c.id));
         return (
           <>
             {unreachable.length > 0 && <p className="rs-error"><TriangleAlert size={14} /> {t('Could not reach {name}. You may be offline, or the service blocked the request.', { name: unreachable.map(([pid]) => PROVIDERS.find((x) => x.id === pid)?.name ?? pid).join(', ') })}</p>}
             {other.map(([pid, s]) => <p key={pid} className="rs-error"><TriangleAlert size={14} /> {s.error}</p>)}
+            {news.state === 'error' && <p className="rs-error"><TriangleAlert size={14} /> {news.note}</p>}
+            {skipped.length > 0 && <p className="muted small rs-skipped">{t('Not searched')}: {skipped.map((c) => `${t(c.name)} (${t(c.st?.note ?? '')})`).join(' · ')}</p>}
           </>
         );
       })()}
 
       <p className="muted small privacy">{t('Searching sends this person’s name, dates and places to the selected services. Nothing else leaves your device.')}</p>
 
+      {facts.length > 0 && <FactsPanel facts={facts} idn={identities[0]} id={id} t={t} />}
+
       <div className="candidates" aria-live="polite" aria-busy={running}>
-        {!running && results.length === 0 && Object.keys(status).length > 0 && <p className="muted">{t('No records found in these sources. Try the sites below, or add a date or place to narrow the search.')}</p>}
-        {likely.map((c) => <CandidateCard key={c.provider + c.key} c={c} id={id} t={t} onGo={onGo} />)}
+        {refining && <p className="muted small refining"><Loader2 size={12} className="spin" /> {t('Locating places to compare distances…')}</p>}
+        {!running && results.length === 0 && Object.values(status).some((s) => s.state === 'done') && <p className="muted">{t('No records found in these sources. Try the sites below, or add a date or place to narrow the search.')}</p>}
+        {likely.map((c) => <CandidateCard key={c.key} idn={c} id={id} t={t} onGo={onGo} />)}
         {unlikely.length > 0 && (
           <>
             <button className="btn sm ghost" onClick={() => setShowUnlikely((v) => !v)} aria-expanded={showUnlikely}>
               <ChevronDown size={14} style={{ transform: showUnlikely ? 'rotate(180deg)' : undefined }} /> {t('{count} unlikely results', { count: unlikely.length })}
             </button>
-            {showUnlikely && unlikely.map((c) => <CandidateCard key={c.provider + c.key} c={c} id={id} t={t} onGo={onGo} />)}
+            {showUnlikely && unlikely.map((c) => <CandidateCard key={c.key} idn={c} id={id} t={t} onGo={onGo} />)}
           </>
         )}
       </div>
+
+      {(news.state === 'running' || news.hits.length > 0) && <NewsSection news={news} id={id} t={t} />}
+
+      {records.country && <RecordsSection r={records} t={t} />}
 
       <section>
         <h3 className="rs-h">{t('Search elsewhere')}</h3>
@@ -259,6 +331,165 @@ function PersonResearch({ id, tree, estimates, t, onClose, onGo }: { id: string;
     </div>
   );
 }
+
+// ------------------------------------------------------------------ cross-check
+
+const FACT_LABEL: Record<FactField, string> = { birth: 'Birth', birthPlace: 'Birthplace', death: 'Death', deathPlace: 'Place of death', father: 'Father', mother: 'Mother', spouse: 'Partner' };
+const STATUS_LABEL: Record<FusedFact['status'], string> = { confirms: 'Confirms your tree', new: 'Not in your tree', refines: 'More precise', conflict: 'Contradicts your tree' };
+const showFact = (f: FusedFact, v: string) => (f.field === 'birth' || f.field === 'death' ? formatDate(v) : v);
+
+function FactsPanel({ facts, idn, id, t }: { facts: FusedFact[]; idn: Identity; id: string; t: T }) {
+  const [applied, setApplied] = useState(false);
+  const applicable = facts.filter((f) => (f.status === 'new' || f.status === 'refines') && ['birth', 'birthPlace', 'death', 'deathPlace'].includes(f.field));
+  const sources = new Set(idn.members.map((m) => m.providerName + m.principal.ref)).size;
+  const apply = () => {
+    let n = 0;
+    const ok = useStore.getState().apply(t('Added facts from {count} sources', { count: sources }), (d) => { n = applyFacts(d, id, applicable); }, { silent: true });
+    if (ok) { useStore.getState().toast(t('{count} facts added, with their sources', { count: n }), { undoable: true }); setApplied(true); }
+  };
+  return (
+    <section className="facts" aria-label={t('What the sources say')}>
+      <header>
+        <h3 className="rs-h"><ShieldCheck size={15} /> {t('What the sources say')}</h3>
+        <small className="muted">{sources > 1 ? t('{count} independent records describe this person; their facts are cross-checked below.', { count: sources }) : t('One record matches; add more sources to cross-check its facts.')}</small>
+      </header>
+      <table>
+        <thead><tr><th>{t('Fact')}</th><th>{t('Your tree')}</th><th>{t('Sources')}</th><th /></tr></thead>
+        <tbody>
+          {facts.map((f) => (
+            <tr key={f.field} className={f.status}>
+              <th scope="row">{t(FACT_LABEL[f.field])}</th>
+              <td>{f.tree ? showFact(f, f.tree) : <span className="muted">—</span>}</td>
+              <td>
+                <b>{showFact(f, f.value)}</b>
+                <small className="by" title={f.sources.map((s) => `${s.member.providerName} · ${t(s.member.kind)}`).join('\n')}>
+                  {f.sources.length > 1 ? t('{count} sources agree', { count: f.sources.length }) : f.sources[0].member.providerName}
+                </small>
+                {f.conflicts.length > 0 && <small className="alt">{t('but')} {f.conflicts.map((c) => `${showFact(f, c.value)} (${c.member.providerName})`).join(', ')}</small>}
+              </td>
+              <td><span className={`st ${f.status}`}>{t(STATUS_LABEL[f.status])}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {applicable.length > 0 && (
+        <div className="row">
+          <button className="btn sm primary" disabled={applied} onClick={apply}>
+            {applied ? <Check size={14} /> : <Plus size={14} />} {applied ? t('Added') : t('Add {count} facts to the tree, citing their sources', { count: applicable.length })}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ newspapers
+
+function Snippet({ text, highlights }: { text: string; highlights: DocHit['highlights'] }) {
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  highlights.forEach((h, i) => {
+    if (h.start > at) parts.push(text.slice(at, h.start));
+    parts.push(<mark key={i} className={h.kind}>{text.slice(h.start, h.end)}</mark>);
+    at = h.end;
+  });
+  parts.push(text.slice(at));
+  return <blockquote className="snippet">{parts}</blockquote>;
+}
+
+const KIND_LABEL: Record<DocHit['kind'], string> = { death: 'Death notice', marriage: 'Wedding', birth: 'Birth', mention: 'Mention' };
+
+function NewsSection({ news, id, t }: { news: NewsState; id: string; t: T }) {
+  const [more, setMore] = useState(false);
+  const good = news.hits.filter((h) => h.probability >= 0.25), weak = news.hits.filter((h) => h.probability < 0.25);
+  return (
+    <section className="news">
+      <h3 className="rs-h"><Newspaper size={15} /> {t('Newspaper mentions')} {news.state === 'running' && <Loader2 size={13} className="spin" />}</h3>
+      <p className="muted small">{news.state === 'running' ? t('Reading historic newspapers (this can take a minute)…') : t('Pages where the name appears, scored by what surrounds it: relatives, places, ages and dates.')}</p>
+      {news.state === 'done' && !news.hits.length && <p className="muted small">{t('No page mentions this person.')}</p>}
+      {good.map((h) => <NewsCard key={h.key} h={h} id={id} t={t} />)}
+      {weak.length > 0 && (
+        <>
+          <button className="btn sm ghost" onClick={() => setMore((v) => !v)} aria-expanded={more}>
+            <ChevronDown size={14} style={{ transform: more ? 'rotate(180deg)' : undefined }} /> {t('{count} weaker mentions', { count: weak.length })}
+          </button>
+          {more && weak.map((h) => <NewsCard key={h.key} h={h} id={id} t={t} />)}
+        </>
+      )}
+    </section>
+  );
+}
+
+function NewsCard({ h, id, t }: { h: DocHit; id: string; t: T }) {
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const pct = Math.round(h.probability * 100);
+  const save = () => {
+    const ok = useStore.getState().apply(t('Saved a newspaper source'), (d) => {
+      const per = d.persons[id];
+      if (!per) return;
+      per.sources ??= [];
+      if (!per.sources.some((s) => s.url === h.url)) per.sources.push({ title: `${h.title}, ${h.date}`, url: h.url, provider: 'Chronicling America (Library of Congress)', note: h.snippet.slice(0, 280) });
+    });
+    if (ok) setSaved(true);
+  };
+  return (
+    <article className={`cand news-card ${pct >= 80 ? 'high' : pct >= 50 ? 'good' : pct >= 25 ? 'mid' : 'low'}`}>
+      <header>
+        <div className="cand-title">
+          <b>{h.title}</b>
+          <small>{formatDate(isoToGed(h.date))}{h.place ? ` · ${h.place}` : ''} · <span className={`kind ${h.kind}`}>{t(KIND_LABEL[h.kind])}</span></small>
+        </div>
+        <div className="conf"><span className="pct">{pct}%</span><span className="meter"><span style={{ width: `${Math.max(pct, 3)}%` }} /></span><small>{t('relevance')}</small></div>
+      </header>
+      <Snippet text={h.snippet} highlights={h.highlights} />
+      <button className="ev-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} /> {t('Why this score?')}
+      </button>
+      {open && <EvidenceList ev={h.evidence} t={t} />}
+      <div className="cand-actions">
+        <a className="btn sm" href={h.url} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> {t('View page')}</a>
+        <button className="btn sm" disabled={saved} onClick={save}>{saved ? <Check size={14} /> : <Link2 size={14} />} {t('Save as source')}</button>
+      </div>
+    </article>
+  );
+}
+
+const isoToGed = (iso: string) => {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${+m[3]} ${['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][+m[2] - 1]} ${m[1]}` : iso;
+};
+
+// ------------------------------------------------------------------ where to look next
+
+function RecordsSection({ r, t }: { r: ReturnType<typeof suggestRecords>; t: T }) {
+  const country = r.country ? countryName(r.country, t) : '';
+  return (
+    <section className="records">
+      <h3 className="rs-h"><Landmark size={15} /> {t('Where to look next')}</h3>
+      <p className="muted small">{r.suggestions.length ? t('Records that should mention them, given when and where they lived ({country}).', { country }) : t('Add a birth date or an estimate to see which records cover them.')}</p>
+      <ul className="rec-list">
+        {r.suggestions.map((s) => (
+          <li key={s.id}>
+            <div className="rec-h">
+              <b>{t(s.title)}</b>
+              {s.auto && <span className="auto">{t('searched above')}</span>}
+              {s.url && <a href={s.url} target="_blank" rel="noreferrer noopener" aria-label={t('Open {name}', { name: t(s.title) })}><ExternalLink size={12} /></a>}
+            </div>
+            <small>{t(s.detail, s.vars)}</small>
+            {s.when.length > 0 && <div className="when">{s.when.map((w) => <span key={w}>{w}</span>)}</div>}
+          </li>
+        ))}
+      </ul>
+      {r.guide && <a className="linkish small" href={r.guide} target="_blank" rel="noreferrer noopener">{t('Research guide for {country} (FamilySearch Wiki)', { country })} <ExternalLink size={11} /></a>}
+    </section>
+  );
+}
+
+const countryName = (cc: string, t: T) => {
+  if (cc === 'gb-sct') return t('Scotland');
+  try { return new Intl.DisplayNames([t.locale], { type: 'region' }).of(cc.toUpperCase()) ?? cc; } catch { return cc; }
+};
 
 function errorText(e: Error | undefined, prov: Provider, t: T) {
   if (e instanceof ProviderError) {
@@ -278,10 +509,14 @@ function confidence(p: number, t: T): { label: string; cls: string } {
   return { label: t('Unlikely'), cls: 'low' };
 }
 
-const FIELD: Record<string, string> = { given: 'First name', surname: 'Surname', sex: 'Sex', birth: 'Birth', death: 'Death', birthplace: 'Birthplace', deathplace: 'Place of death', father: 'Father', mother: 'Mother', spouse: 'Partner' };
+const FIELD: Record<string, string> = { given: 'First name', surname: 'Surname', sex: 'Sex', birth: 'Birth', death: 'Death', birthplace: 'Birthplace', deathplace: 'Place of death', father: 'Father', mother: 'Mother', spouse: 'Partner',
+  timeline: 'Timeline', corroboration: 'Other sources', name: 'Name', relative: 'Relative', place: 'Place', event: 'Event', age: 'Age', date: 'Date' };
 
+/** Translate the enumerated values inside evidence (agreement level, relative role, how a name was found). */
 function evText(v: Vars, t: T): Vars {
-  return v.level ? { ...v, level: t(String(v.level)) } : v;
+  const o = { ...v };
+  for (const k of ['level', 'role', 'how'] as const) if (o[k] !== undefined) o[k] = t(String(o[k]));
+  return o;
 }
 
 function extLine(e: ExtPerson, t: T) {
@@ -289,7 +524,21 @@ function extLine(e: ExtPerson, t: T) {
   return [b || d ? `${b}${d ? ` – ${d}` : ''}` : '', e.birthPlace].filter(Boolean).join(' · ') || t('no dates');
 }
 
-function CandidateCard({ c, id, t, onGo }: { c: RankedCandidate; id: string; t: T; onGo: (id: string) => void }) {
+function EvidenceList({ ev, t }: { ev: Evidence[]; t: T }) {
+  return (
+    <ul className="evidence">
+      {ev.map((e, i) => (
+        <li key={i} className={e.weight > 0.5 ? 'pos' : e.weight < -0.5 ? 'neg' : 'neu'}>
+          <span className="w">{e.weight > 0 ? '+' : ''}{e.weight.toFixed(1)}</span>
+          <b>{t(FIELD[e.field] ?? e.field)}</b> {t(e.key, evText(e.vars, t))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CandidateCard({ idn, id, t, onGo }: { idn: Identity; id: string; t: T; onGo: (id: string) => void }) {
+  const c = idn.lead;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ graph: ExtGraph; dir: { up: boolean; down: boolean }; report: ImportReport; label: string } | null>(null);
@@ -297,8 +546,9 @@ function CandidateCard({ c, id, t, onGo }: { c: RankedCandidate; id: string; t: 
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string[]>([]);
   const prov = PROVIDERS.find((x) => x.id === c.provider);
-  const conf = confidence(c.match.probability, t);
-  const pct = Math.round(c.match.probability * 100);
+  const conf = confidence(idn.probability, t);
+  const pct = Math.round(idn.probability * 100);
+  const others = idn.members.slice(1);
 
   const commit = (graph: ExtGraph, dir: { up: boolean; down: boolean }, label: string, tag: string) => {
     let report: ImportReport | null = null;
@@ -349,7 +599,7 @@ function CandidateCard({ c, id, t, onGo }: { c: RankedCandidate; id: string; t: 
           <b>{c.title}</b>
           <small>{prov?.name ?? c.provider} · {t(c.kind)}{c.url && <> · <a href={c.url} target="_blank" rel="noreferrer noopener">{t('View source')} <ExternalLink size={11} /></a></>}</small>
         </div>
-        <div className="conf" title={t('Match score {score} (log-likelihood ratio, bits)', { score: c.match.score.toFixed(1) })}>
+        <div className="conf" title={t('Match score {score} (log-likelihood ratio, bits)', { score: idn.score.toFixed(1) })}>
           <span className="pct">{pct}%</span>
           <span className="meter"><span style={{ width: `${Math.max(pct, 3)}%` }} /></span>
           <small>{conf.label}</small>
@@ -362,19 +612,21 @@ function CandidateCard({ c, id, t, onGo }: { c: RankedCandidate; id: string; t: 
         {c.spouses.map((s) => <div key={s.ref + s.given} className="who"><span className="role">{t('Partner')}</span> <b>{`${s.given} ${s.surname}`.trim()}</b> <small>{extLine(s, t)}</small></div>)}
         {c.children.map((s) => <div key={'c' + s.ref + s.given} className="who"><span className="role">{t('Child')}</span> <b>{`${s.given} ${s.surname}`.trim()}</b> <small>{extLine(s, t)}</small></div>)}
       </div>
+      {others.length > 0 && (
+        <div className="corrob">
+          <ShieldCheck size={14} />
+          <span>{t('Also found in')}:</span>
+          {others.map((m) => (
+            <span key={m.key} className="src">
+              {m.url ? <a href={m.url} target="_blank" rel="noreferrer noopener">{m.providerName} · {t(m.kind)}</a> : <>{m.providerName} · {t(m.kind)}</>}
+            </span>
+          ))}
+        </div>
+      )}
       <button className="ev-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : undefined }} /> {t('Why this score?')}
       </button>
-      {open && (
-        <ul className="evidence">
-          {c.match.evidence.map((e, i) => (
-            <li key={i} className={e.weight > 0.5 ? 'pos' : e.weight < -0.5 ? 'neg' : 'neu'}>
-              <span className="w">{e.weight > 0 ? '+' : ''}{e.weight.toFixed(1)}</span>
-              <b>{t(FIELD[e.field] ?? e.field)}</b> {t(e.key, evText(e.vars, t))}
-            </li>
-          ))}
-        </ul>
-      )}
+      {open && <EvidenceList ev={[...idn.corroboration, ...c.match.evidence]} t={t} />}
       {preview ? (
         <div className="preview">
           <p>

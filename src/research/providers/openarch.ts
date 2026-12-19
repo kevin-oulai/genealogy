@@ -129,6 +129,9 @@ export const openarch: Provider = {
   description: 'Indexed civil & church records (births, marriages, deaths) naming parents.',
   homepage: 'https://www.openarchieven.nl',
   coverage: 'Mainly Netherlands & Belgium, growing European coverage',
+  sourceType: 'record',
+  // civil records become public after 75–100 years
+  relevance: (q) => (q.birth && q.birth.from > 1950 && (!q.death || q.death.from > 1950) ? { ok: false, reason: 'Records this recent are not public yet' } : { ok: true }),
 
   async search(q: SearchQuery, signal) {
     const period = q.birth ? `${q.birth.from}-${q.birth.to}` : undefined;

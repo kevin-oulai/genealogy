@@ -32,7 +32,11 @@ A fast, private, local-first web app for building family trees. Live on GitHub P
 
 **Research assistant** (telescope button, “Find records” in a person's panel, or ⌘K)
 - A **research plan**: pedigree completeness per generation and a prioritised to-do list (closest missing parents first, people with searchable data ranked higher, contradictions on top).
-- **Find records** searches several free, open sources in parallel — **WikiTree** (collaborative world tree), **Open Archives** (indexed civil and church records naming parents, mainly NL/BE) and **Wikidata** (notable people and nobility). Every hit is **scored by probabilistic record linkage**, with the evidence shown (“Why this score?”).
+- **Find records** searches free, open sources of different kinds in parallel: **Open Archives** (indexed civil and church records naming parents, mainly NL/BE), the **French INSEE death file** (every death registered in France since 1970, via matchID), **Wikidata** (notable people and nobility), **WikiTree** (collaborative tree) and **US historic newspapers** (Library of Congress, full-text OCR, 1770–1963). Sources that cannot hold the person (INSEE for someone who died in 1890, US newspapers for a family with no US places…) are skipped, and the reason is shown.
+- Every hit is **scored by probabilistic record linkage**, with the evidence shown (“Why this score?”). Places are **geocoded** so “Lille” vs “Roubaix (12 km)” counts for, and “Lille” vs “Lyon (560 km)” against. Hits that are **biologically impossible** against your tree (born after a child, died before a child's conception…) are pushed down.
+- **Cross-validation**: hits from different sources that describe the same individual are **clustered** and corroborate each other (“Also found in”). A **“What the sources say”** table fuses their facts, weighted by source reliability (a civil record outranks a user-contributed tree), and marks each as *confirms your tree*, *more precise*, *not in your tree* or *conflict*; new facts can be added in one click, with citations.
+- **Newspaper mining**: OCR pages are cleaned, the person's name is spotted in its period forms (“Thos.”, “Wm.”, initials, “Hartigan, John”, “Mrs. John Hartigan”) and the surrounding text is scored for relatives' names, places, event words (died, married, funeral…) and age consistency. Snippets are highlighted and can be saved as sources.
+- **Where to look next**: a knowledge base of record types per country (FR, BE, NL, LU, DE, AT, PL, CH, IT, ES, PT, GB, Scotland, IE, US, CA, SN, DZ) computes which ones should name the person given their dates: the censuses they appear in **with their expected age**, their military conscription class, civil and parish registers, with links to the FamilySearch research guide.
 - One click adds the **parents** or **partner** named in a record, saves the record as a **source**, or **imports whole pedigrees** (1–10 generations of ancestors or descendants). Imports are previewed first (new vs. already in your tree vs. conflicting), merge into people you already have instead of duplicating them, never overwrite your data, and are a single undo step.
 - **Missing dates are estimated** from relatives and shown as “~1838” on cards, so searches target the right decades.
 - Deep links to **FamilySearch, Geneanet, Ancestry, MyHeritage, Find a Grave** and Google, prefilled with what you know.
@@ -62,9 +66,17 @@ Family graphs are not trees (two parents, several partners, cousin marriages), s
 
 **Pedigree grafting** (`import.ts`). External graphs are walked breadth-first from the matched person. Each external relative is first matched against the local person in the same slot (same-sex parent, partner, child of that couple) with the linkage model; otherwise it is created. A slot already held by a different person is reported as a conflict and left alone, existing data is never overwritten (only empty fields are filled), and every touched person gets a source citation. Sources round-trip through GEDCOM as `SOUR` records.
 
-**Providers** (`providers/`) share a small interface (`search`, optional `expand`). Open Archives and Wikidata send `Access-Control-Allow-Origin: *` and are called straight from the browser. **WikiTree only allows its own origins** (`www.wikitree.com`, `apps.wikitree.com`), so from GitHub Pages it needs a relay. Until one is configured its chip shows "needs proxy" and the WikiTree deep link is offered instead.
+The linkage weights are calibrated against real false positives: surnames are compared without particles (so *De Grave* is not *de Gaulle*), short phonetic keys only count as "similar", agreement on very common given names (Jean, Marie, John…) is worth less, and date weights depend on **precision** (two exact days agreeing is strong evidence; two decades overlapping is weak).
 
-**Connection proxy.** `supabase/functions/cors-proxy` is a small Edge Function that relays GET/POST requests to an allowlist of hosts (only `api.wikitree.com`) and adds CORS headers. It can optionally be locked to your origins with the `ALLOWED_ORIGINS` secret.
+**Geography** (`geo.ts`). Places are geocoded with Nominatim (1 request/s, serialised, persistent cache in `localStorage`), seeded for free with coordinates that sources already return (INSEE commune coordinates, Wikidata P625). Unknown places fall back to their broader part (“Saint-X, Nord, France” → “Nord, France”), marked approximate and weighted less. Results are re-scored progressively as coordinates arrive. Country detection works offline from multilingual country words and US states.
+
+**Cross-checking** (`crosscheck.ts`). *Timeline fit* tests a candidate's dates against the tree's relatives with the same biological constraints as the date estimator. *Identity clustering* links hits pairwise with a strict same-individual test (high score, evidence beyond the name, no strong contradiction) and merges them with union-find; each extra independent source adds a capped corroboration bonus. *Fact fusion* groups compatible values (re-anchored on the most precise one, so "1875" cannot bridge "12 Mar 1875" and "1876") and picks the best by reliability × precision.
+
+**Newspapers** (`newspapers.ts`) and **record availability** (`records.ts`) are described above. A newspaper hit's probability comes from the context score, not the name alone.
+
+**Providers** (`providers/`) share a small interface (`search`, optional `expand`, a `sourceType` used for reliability, and `relevance()` to skip a source that cannot hold the person). Open Archives, Wikidata, the Library of Congress and Nominatim send `Access-Control-Allow-Origin: *` and are called straight from the browser. **WikiTree** and **matchID** (INSEE) do not, so from GitHub Pages they go through a relay. Until one is configured their chips show "needs proxy".
+
+**Connection proxy.** `supabase/functions/cors-proxy` is a small Edge Function that relays GET/POST requests to an allowlist of hosts (`api.wikitree.com`, `deces.matchid.io`) and adds CORS headers. It can optionally be locked to your origins with the `ALLOWED_ORIGINS` secret.
 
 ```sh
 supabase functions deploy cors-proxy --no-verify-jwt
@@ -97,7 +109,8 @@ Storage sits behind the `TreeRepository` interface (`src/store/db.ts`). A Supaba
 
 ```
 src/model     data model, fuzzy dates, mutations, relationships, search, validation
-src/research  date estimation, record linkage, pedigree import, research plan, providers
+src/research  date estimation, record linkage, geocoding, cross-checking, newspaper mining,
+              record-availability KB, pedigree import, research plan, providers
 src/i18n      translations (en/fr/es/de) and per-language kinship terms
 src/layout    layout engine, PAV solver, focus/lineage views
 src/io        GEDCOM import/export, SVG/PNG export

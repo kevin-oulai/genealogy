@@ -55,6 +55,8 @@ export interface SearchQuery {
   spouse?: { given: string; surname: string };
 }
 
+export type SourceType = 'record' | 'index' | 'kb' | 'tree';
+
 export interface Provider {
   id: string;
   name: string;
@@ -64,6 +66,14 @@ export interface Provider {
   coverage: string;
   /** The API sends no CORS headers for third-party sites: browsers reach it only through a proxy. */
   needsProxy?: boolean;
+  /**
+   * What kind of evidence the source gives, for weighing conflicting facts:
+   * record = transcribed original register entry; index = official extract;
+   * kb = curated knowledge base; tree = user-contributed family tree.
+   */
+  sourceType: SourceType;
+  /** Can this person plausibly be in the source? (skips pointless searches, with a reason) */
+  relevance?(q: SearchQuery): { ok: boolean; reason?: string };
   search(q: SearchQuery, signal?: AbortSignal): Promise<Candidate[]>;
   /** Fetch ancestors and/or descendants of a person, n generations each way. */
   expand?(ref: string, up: number, down: number, signal?: AbortSignal): Promise<ExtGraph>;

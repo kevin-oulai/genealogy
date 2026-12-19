@@ -4,7 +4,9 @@ import type { TreeData } from '../model/types';
 import type { Estimates } from './estimate';
 import { searchWindow } from './estimate';
 import { localForMatch, extForMatch } from './import';
-import { scoreMatch, type MatchResult } from './match';
+import { scoreMatch, toProbability, type MatchResult, type Person4Match } from './match';
+import { timelineFit, type Scored } from './crosscheck';
+import { matchid } from './providers/matchid';
 import { openarch } from './providers/openarch';
 import { wikidata } from './providers/wikidata';
 import { wikitree } from './providers/wikitree';
@@ -15,7 +17,7 @@ import { getProxy, pool } from './net';
 /** Whether the browser can reach a provider (proxy configured where needed). */
 export const isAvailable = (p: Provider) => !p.needsProxy || !!getProxy();
 
-export const PROVIDERS: Provider[] = [wikitree, openarch, wikidata];
+export const PROVIDERS: Provider[] = [openarch, matchid, wikidata, wikitree];
 
 export function buildQuery(t: TreeData, id: string, est: Estimates): SearchQuery {
   const p = t.persons[id];
@@ -42,26 +44,59 @@ export function buildQuery(t: TreeData, id: string, est: Estimates): SearchQuery
   };
 }
 
-export interface RankedCandidate extends Candidate { match: MatchResult }
-export interface ProviderOutcome { provider: Provider; ok: boolean; error?: ProviderError | Error; count: number }
+export type RankedCandidate = Scored;
+export interface ProviderOutcome { provider: Provider; ok: boolean; skipped?: string; error?: ProviderError | Error; count: number }
 
 const asRel = (e?: ExtPerson) => (e ? { given: e.given, surname: e.surname } : undefined);
 
-/** Query all providers in parallel and rank every hit with the linkage model. */
+/** Everything the scorer needs about the person being researched. */
+export interface ResearchContext { tree: TreeData; id: string; query: SearchQuery; ours: Person4Match }
+export function researchContext(t: TreeData, id: string, est: Estimates): ResearchContext {
+  return { tree: t, id, query: buildQuery(t, id, est), ours: localForMatch(t, id, est) };
+}
+
+/** Linkage score of one hit: names, dates, places (geo-aware), relatives, plus its fit with the family timeline. */
+export function scoreCandidate(ctx: ResearchContext, c: Candidate): MatchResult {
+  const cand = { ...extForMatch(c.principal), father: asRel(c.father), mother: asRel(c.mother), spouses: c.spouses.map((s) => asRel(s)!) };
+  const base = scoreMatch(ctx.ours, cand);
+  const tl = timelineFit(ctx.tree, ctx.id, c.principal);
+  if (!tl.length) return base;
+  const evidence = [...base.evidence, ...tl].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight));
+  const score = base.score + tl.reduce((s, e) => s + e.weight, 0);
+  return { score, probability: toProbability(score), evidence };
+}
+
+/** Re-score after new knowledge (e.g. geocodes arrived); keeps object identity of the hits. */
+export function rescore(ctx: ResearchContext, results: Scored[]): Scored[] {
+  return results.map((r) => ({ ...r, match: scoreCandidate(ctx, r) })).sort((a, b) => b.match.score - a.match.score);
+}
+
+/** Places worth geocoding to sharpen the place comparisons of these results (ours first). */
+export function placesToGeocode(ctx: ResearchContext, results: Scored[]): string[] {
+  const ours = [ctx.ours.birthPlace, ctx.ours.deathPlace].filter((x): x is string => !!x);
+  const theirs = results.filter((r) => r.match.probability >= 0.02)
+    .flatMap((r) => [ctx.ours.birthPlace ? r.principal.birthPlace : undefined, ctx.ours.deathPlace ? r.principal.deathPlace : undefined])
+    .filter((x): x is string => !!x);
+  return ours.length ? [...ours, ...theirs] : [];
+}
+
+/** Query all relevant providers in parallel and rank every hit with the linkage model. */
 export async function findRecords(
   t: TreeData, id: string, est: Estimates, providers: Provider[], signal?: AbortSignal,
-  onProgress?: (o: ProviderOutcome, partial: RankedCandidate[]) => void,
-): Promise<{ results: RankedCandidate[]; outcomes: ProviderOutcome[] }> {
-  const q = buildQuery(t, id, est);
-  const ours = localForMatch(t, id, est);
-  const results: RankedCandidate[] = [];
-  const outcomes = await pool(providers, 4, async (prov): Promise<ProviderOutcome> => {
+  onProgress?: (o: ProviderOutcome, partial: Scored[]) => void,
+): Promise<{ results: Scored[]; outcomes: ProviderOutcome[]; ctx: ResearchContext }> {
+  const ctx = researchContext(t, id, est);
+  const results: Scored[] = [];
+  const outcomes = await pool(providers, 5, async (prov): Promise<ProviderOutcome> => {
+    const rel = prov.relevance?.(ctx.query);
+    if (rel && !rel.ok) {
+      const o = { provider: prov, ok: true, skipped: rel.reason ?? 'Not relevant', count: 0 };
+      onProgress?.(o, [...results]);
+      return o;
+    }
     try {
-      const hits = await prov.search(q, signal);
-      for (const c of hits) {
-        const cand = { ...extForMatch(c.principal), father: asRel(c.father), mother: asRel(c.mother), spouses: c.spouses.map((s) => asRel(s)!) };
-        results.push({ ...c, match: scoreMatch(ours, cand) });
-      }
+      const hits = await prov.search(ctx.query, signal);
+      for (const c of hits) results.push({ ...c, providerName: prov.name, sourceType: prov.sourceType, match: scoreCandidate(ctx, c) });
       results.sort((a, b) => b.match.score - a.match.score);
       const o = { provider: prov, ok: true, count: hits.length };
       onProgress?.(o, [...results]);
@@ -73,7 +108,7 @@ export async function findRecords(
       return o;
     }
   });
-  return { results, outcomes };
+  return { results, outcomes, ctx };
 }
 
 /** Deep links to the big genealogy sites, prefilled with the query (no API needed). */

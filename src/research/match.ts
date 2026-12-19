@@ -14,9 +14,10 @@
  */
 import { dateRange } from '../model/dates';
 import type { Sex } from '../model/types';
+import { distanceKm, peekGeo } from './geo';
+import { fold } from './text';
 
-export const fold = (s: string) =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z\s'-]/g, ' ').replace(/\s+/g, ' ').trim();
+export { fold };
 
 // ---------------------------------------------------------------- Jaro–Winkler
 export function jaroWinkler(a: string, b: string): number {
@@ -133,6 +134,13 @@ export const sameGivenName = (a: string, b: string) => {
 
 export type Level = 'exact' | 'equivalent' | 'phonetic' | 'similar' | 'initial' | 'different' | 'missing';
 
+/**
+ * The most frequent given names (any language, folded). In Fellegi–Sunter
+ * terms agreement on a common value is weaker evidence: u = its frequency.
+ */
+const COMMON = new Set('jean marie pierre joseph louis francois jeanne anne marguerite charles henri jacques paul andre rene louise john william mary james george thomas elizabeth sarah margaret henry robert johann maria anna johannes jan pieter cornelis hendrik juan jose antonio manuel francisco carmen giuseppe giovanni'.split(' '));
+export const isCommonGiven = (g: string) => COMMON.has(fold(g).split(/[\s-]+/)[0] ?? '');
+
 /** Compare two given-name strings (multi-token, order-insensitive, middle names allowed). */
 export function compareGiven(a: string, b: string): Level {
   const A = fold(a).split(/[\s-]+/).filter(Boolean), Bt = fold(b).split(/[\s-]+/).filter(Boolean);
@@ -159,8 +167,12 @@ export function compareSurname(a: string, b: string): Level {
   // compound / double surnames: share a whole token
   const tx = x.split(/[\s-]+/), ty = y.split(/[\s-]+/);
   if (tx.some((t) => t.length > 2 && ty.includes(t))) return 'equivalent';
-  if (phoneticKey(x) === phoneticKey(y)) return 'phonetic';
-  if (jaroWinkler(x, y) >= 0.88) return 'similar';
+  // compare without particles: "de Grave" and "de Gaulle" share only their "de "
+  const sx = strip(x).replace(/\s+/g, ''), sy = strip(y).replace(/\s+/g, '');
+  const kx = phoneticKey(sx), ky = phoneticKey(sy);
+  // a 1–2 consonant key (Galle/Gaulle → "gl") carries little information: only "similar"
+  if (kx === ky) return kx.length > 2 ? 'phonetic' : jaroWinkler(sx, sy) >= 0.85 ? 'similar' : 'different';
+  if (jaroWinkler(sx, sy) >= 0.88) return 'similar';
   return 'different';
 }
 
@@ -169,12 +181,12 @@ const W = {
   surname: { exact: 5.5, equivalent: 4.5, phonetic: 3.5, similar: 2, initial: 0, different: -5, missing: 0 },
   given: { exact: 6, equivalent: 5, phonetic: 4, similar: 2.5, initial: 1, different: -6, missing: 0 },
   year: { 0: 3.5, 1: 2.8, 2: 2, 5: 1, 10: -1.5, far: -7 },
-  place: { agree: 2.5, partial: 1, disagree: -0.5 },
+  place: { agree: 2.5, near: 1.8, region: 0.5, partial: 1, disagree: -0.5, mid: -2, far: -3, country: -3 },
   sex: { agree: 0.3, disagree: -8 },
   relative: { agree: 4, weak: 1.5, disagree: -3 },
 };
 /** Prior log-odds that a returned search hit is the right person. */
-const PRIOR = -8;
+export const PRIOR = -8;
 
 export interface Person4Match {
   given: string;
@@ -194,7 +206,7 @@ export interface Person4Match {
 
 /** `detail` is English; `key` + `vars` let the UI translate it. */
 export interface Evidence { field: string; detail: string; weight: number; key: string; vars: Record<string, string | number> }
-const E = (field: string, weight: number, key: string, vars: Record<string, string | number> = {}): Evidence =>
+export const E = (field: string, weight: number, key: string, vars: Record<string, string | number> = {}): Evidence =>
   ({ field, weight, key, vars, detail: key.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? '')) });
 export interface MatchResult { score: number; probability: number; evidence: Evidence[] }
 
@@ -211,23 +223,50 @@ function compareYears(a: Person4Match['birth'], b: Person4Match['birth']): { w: 
   const gap = Math.max(0, x.from - y.to, y.from - x.to);
   const diff = gap === 0 ? Math.min(Math.abs(x.mid - y.mid), 1) : gap;
   const y1 = Math.round(y.mid);
-  if (diff < 1) return { w: W.year[0], key: '{year} agrees', vars: { year: y1 } };
-  if (diff <= 1.5) return { w: W.year[1], key: '{year}, within a year', vars: { year: y1 } };
-  if (diff <= 2.5) return { w: W.year[2], key: '{year}, within {count} years', vars: { year: y1, count: 2 } };
-  if (diff <= 5) return { w: W.year[5], key: '{year}, within {count} years', vars: { year: y1, count: 5 } };
+  // How surprising is agreement for a non-match? u ≈ (width of both windows) / ~30-year spread of hits.
+  // "ABT 1890" (11 years wide) agreeing with 1893 is much weaker evidence than two exact years agreeing,
+  // so the precision weight caps every agreement level.
+  const u = Math.min(0.95, Math.max(0.02, ((x.to - x.from) + (y.to - y.from) + 0.2) / 30));
+  const cap = Math.max(0.3, Math.min(W.year[0], Math.log2(0.95 / u)));
+  if (gap === 0) return { w: cap, key: '{year} agrees', vars: { year: y1 } };
+  if (diff < 1) return { w: Math.min(cap * 0.85, W.year[0]), key: '{year} agrees', vars: { year: y1 } };
+  if (diff <= 1.5) return { w: Math.min(cap * 0.8, W.year[1]), key: '{year}, within a year', vars: { year: y1 } };
+  if (diff <= 2.5) return { w: Math.min(cap * 0.6, W.year[2]), key: '{year}, within {count} years', vars: { year: y1, count: 2 } };
+  if (diff <= 5) return { w: Math.min(cap * 0.3, W.year[5]), key: '{year}, within {count} years', vars: { year: y1, count: 5 } };
   return { w: diff <= 10 ? W.year[10] : W.year.far, key: '{year}, {count} years off', vars: { year: y1, count: Math.round(diff) } };
 }
 
 const placeTokens = (p?: string) => new Set(fold(p ?? '').split(/[\s,]+/).filter((t) => t.length > 2));
-function comparePlace(a?: string, b?: string): { w: number; key: string; vars: Record<string, string> } | null {
+/**
+ * Place agreement. With coordinates (cached geocodes or source-provided) the
+ * weight follows distance — neighbouring communes agree, a namesake town
+ * 600 km away does not; otherwise fall back to comparing words.
+ */
+export function comparePlace(a?: string, b?: string): { w: number; key: string; vars: Record<string, string | number> } | null {
   if (!a || !b) return null;
   const A = placeTokens(a), B = placeTokens(b);
   if (!A.size || !B.size) return null;
+  const name = b.split(',')[0].trim();
   const firstA = fold(a.split(',')[0]), firstB = fold(b.split(',')[0]);
-  if (firstA && firstA === firstB) return { w: W.place.agree, key: '{place} agrees', vars: { place: b.split(',')[0] } };
+  const ga = peekGeo(a), gb = peekGeo(b);
+  if (ga && gb) {
+    const km = distanceKm(ga, gb);
+    const loose = ga.approx || gb.approx;
+    if (firstA === firstB && (km < 30 || loose)) return { w: W.place.agree, key: '{place} agrees', vars: { place: name } };
+    if (km < (loose ? 40 : 4)) return { w: loose ? W.place.near : W.place.agree, key: '{place} agrees', vars: { place: name } };
+    const k = Math.round(km);
+    if (km < 25) return { w: W.place.near, key: '{place}, {km} km away', vars: { place: name, km: k } };
+    if (km < 80) return { w: W.place.region, key: '{place}, {km} km away', vars: { place: name, km: k } };
+    if (ga.cc && gb.cc && ga.cc !== gb.cc && !loose) return { w: W.place.country, key: '{place}, another country', vars: { place: name } };
+    // both places located precisely and far apart: a real disagreement (registers rarely get the town wrong)
+    if (loose) return { w: W.place.disagree, key: '{place}, {km} km away', vars: { place: name, km: k } };
+    if (km < 300) return { w: W.place.mid, key: '{place}, {km} km away', vars: { place: name, km: k } };
+    return { w: W.place.far, key: '{place}, {km} km away', vars: { place: name, km: k } };
+  }
+  if (firstA && firstA === firstB) return { w: W.place.agree, key: '{place} agrees', vars: { place: name } };
   const shared = [...A].filter((t) => B.has(t));
   if (shared.length) return { w: W.place.partial, key: 'shares “{word}”', vars: { word: shared[0] } };
-  return { w: W.place.disagree, key: '{place} differs', vars: { place: b.split(',')[0] } };
+  return { w: W.place.disagree, key: '{place} differs', vars: { place: name } };
 }
 
 const nameW = (lv: Level, tbl: Record<Level, number>) => tbl[lv];
@@ -247,7 +286,7 @@ function compareRelative(label: string, a?: { given: string; surname: string }, 
 export function scoreMatch(ours: Person4Match, cand: Person4Match): MatchResult {
   const ev: Evidence[] = [];
   const g = compareGiven(ours.given, cand.given);
-  if (g !== 'missing') ev.push(E('given', nameW(g, W.given), '{name}: {level}', { name: cand.given, level: g }));
+  if (g !== 'missing') ev.push(E('given', (g === 'exact' || g === 'equivalent') && isCommonGiven(ours.given) ? nameW(g, W.given) - 1.2 : nameW(g, W.given), '{name}: {level}', { name: cand.given, level: g }));
   let s = compareSurname(ours.surname, cand.surname);
   for (const alt of ours.altSurnames ?? []) {
     const s2 = compareSurname(alt, cand.surname);
@@ -275,6 +314,9 @@ export function scoreMatch(ours: Person4Match, cand: Person4Match): MatchResult 
     if (best) ev.push(best.weight < 0 ? { ...best, weight: -1 } : best); // remarriage is common: weak negative only
   }
   const score = ev.reduce((a, e) => a + e.weight, 0);
-  const probability = 1 / (1 + Math.pow(2, -(score + PRIOR)));
+  const probability = toProbability(score);
   return { score, probability, evidence: ev.sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)) };
 }
+
+/** Log-likelihood ratio (bits) → posterior probability, with the search-hit prior. */
+export const toProbability = (score: number) => 1 / (1 + Math.pow(2, -(score + PRIOR)));
