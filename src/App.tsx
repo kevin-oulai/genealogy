@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Users, Search, Undo2, Redo2, Maximize, Plus, Upload, FileText, Image, Network, Keyboard, Moon, Sun, Home } from 'lucide-react';
+import { Crosshair, Users, Search, Undo2, Redo2, Maximize, Plus, Upload, FileText, Image, Network, Keyboard, Moon, Sun, Home, Telescope, Languages } from 'lucide-react';
 import { useStore } from './store/store';
 import { layoutTree } from './layout/layout';
 import { hourglass } from './layout/view';
@@ -17,6 +17,9 @@ import { CommandPalette, type Command } from './ui/CommandPalette';
 import { IssuesDialog, RelationshipDialog, ShortcutsDialog } from './ui/Dialogs';
 import { Welcome } from './ui/Welcome';
 import { Dialog } from './ui/common';
+import { ResearchDialog } from './ui/Research';
+import { estimateDates } from './research/estimate';
+import { LOCALES, t as tr, useLocale, useT } from './i18n';
 
 export default function App() {
   const s = useStore();
@@ -27,6 +30,8 @@ export default function App() {
   const [showKeys, setShowKeys] = useState(false);
   const [palette, setPalette] = useState(false);
   const [naming, setNaming] = useState<null | 'new' | 'rename'>(null);
+  const [research, setResearch] = useState<{ id: string | null } | null>(null);
+  const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -45,6 +50,12 @@ export default function App() {
   const visible = useMemo(() => (focusId ? hourglass(tree, focusId, depth) : undefined), [tree, focusId, depth]);
   const layout = useMemo(() => layoutTree(tree, visible, tree.homeId && (!visible || visible.has(tree.homeId)) ? tree.homeId : focusId), [tree, visible, focusId]);
   const issues = useMemo(() => findIssues(tree), [tree]);
+  const estimates = useMemo(() => estimateDates(tree), [tree]);
+  const estBirth = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const [id, e] of estimates.birth) if (!e.recorded && e.est !== undefined) m.set(id, e.est);
+    return m;
+  }, [estimates]);
   const issuesBy = useMemo(() => {
     const m = new Map<string, number>();
     for (const i of issues) m.set(i.personId, (m.get(i.personId) ?? 0) + 1);
@@ -61,18 +72,18 @@ export default function App() {
       const base = file.name.replace(/\.(ged|json|gedcom)$/i, '');
       if (/\.json$/i.test(file.name)) {
         const data = JSON.parse(new TextDecoder().decode(buf)) as TreeData & { tree?: TreeData; name?: string };
-        const t = data.tree ?? data;
-        if (!t.persons || !t.families) throw new Error('Not a Roots backup file.');
-        await s.newTree(data.name ?? base, t);
-        s.toast(`Imported ${Object.keys(t.persons).length} people`);
+        const d = data.tree ?? data;
+        if (!d.persons || !d.families) throw new Error(t('Not a Roots backup file.'));
+        await s.newTree(data.name ?? base, d);
+        s.toast(t('Imported {count} people', { count: Object.keys(d.persons).length }));
       } else {
-        const { tree: t, stats } = importGedcom(decodeGedcom(buf));
-        if (!stats.persons) throw new Error('No individuals found in this GEDCOM file.');
-        await s.newTree(base || 'Imported tree', t);
-        s.toast(`Imported ${stats.persons} people and ${stats.families} families${stats.skipped.length ? ` (skipped: ${stats.skipped.slice(0, 4).join(', ')}${stats.skipped.length > 4 ? '…' : ''})` : ''}`);
+        const { tree: d, stats } = importGedcom(decodeGedcom(buf));
+        if (!stats.persons) throw new Error(t('No individuals found in this GEDCOM file.'));
+        await s.newTree(base || t('Imported tree'), d);
+        s.toast(t('Imported {persons} people and {families} families', { persons: stats.persons, families: stats.families }) + (stats.skipped.length ? ` (${t('skipped')}: ${stats.skipped.slice(0, 4).join(', ')}${stats.skipped.length > 4 ? '…' : ''})` : ''));
       }
     } catch (e) {
-      s.toast(`Import failed: ${(e as Error).message}`, { tone: 'error' });
+      s.toast(t('Import failed: {message}', { message: (e as Error).message }), { tone: 'error' });
     }
   };
   const fileName = (ext: string) => `${(s.treeName || 'family-tree').replace(/[^\w\- ]+/g, '').trim() || 'family-tree'}.${ext}`;
@@ -102,7 +113,7 @@ export default function App() {
         const id = st.selectedId;
         const name = fullName(st.tree.persons[id]);
         const next = parentsOf(st.tree, id)[0] ?? partnersOf(st.tree, id)[0] ?? childrenOf(st.tree, id)[0] ?? null;
-        st.apply(`Deleted ${name}`, (t) => deletePerson(t, id));
+        st.apply(tr('Deleted {name}', { name }), (d) => deletePerson(d, id));
         st.select(next);
       }
       else if (e.key === '?') setShowKeys(true);
@@ -122,30 +133,33 @@ export default function App() {
     if (sel) {
       const n = fullName(tree.persons[sel]);
       list.push(
-        { id: 'add-parents', label: `Add parent of ${n}`, hint: 'P', icon: <Plus size={16} />, run: () => setAdd({ kind: 'parents', id: sel }) },
-        { id: 'add-partner', label: `Add partner of ${n}`, hint: 'M', icon: <Plus size={16} />, run: () => setAdd({ kind: 'partner', id: sel }) },
-        { id: 'add-child', label: `Add child of ${n}`, hint: 'C', icon: <Plus size={16} />, run: () => setAdd({ kind: 'child', id: sel }) },
-        { id: 'add-sibling', label: `Add sibling of ${n}`, hint: 'S', icon: <Plus size={16} />, run: () => setAdd({ kind: 'sibling', id: sel }) },
+        { id: 'research-sel', label: t('Find records for {name}', { name: n }), icon: <Telescope size={16} />, keywords: 'search ancestors genealogy archives wikitree', run: () => setResearch({ id: sel }) },
+        { id: 'add-parents', label: t('Add parents of {name}', { name: n }), hint: 'P', icon: <Plus size={16} />, run: () => setAdd({ kind: 'parents', id: sel }) },
+        { id: 'add-partner', label: t('Add partner of {name}', { name: n }), hint: 'M', icon: <Plus size={16} />, run: () => setAdd({ kind: 'partner', id: sel }) },
+        { id: 'add-child', label: t('Add child of {name}', { name: n }), hint: 'C', icon: <Plus size={16} />, run: () => setAdd({ kind: 'child', id: sel }) },
+        { id: 'add-sibling', label: t('Add sibling of {name}', { name: n }), hint: 'S', icon: <Plus size={16} />, run: () => setAdd({ kind: 'sibling', id: sel }) },
       );
     }
     list.push(
-      { id: 'relate', label: 'Relationship calculator', icon: <Network size={16} />, keywords: 'how related cousin', run: () => setRelate({ a: tree.homeId ?? null, b: sel !== tree.homeId ? sel : null }) },
-      { id: 'focus', label: viewMode === 'focus' ? 'Show everyone' : 'Focus view (ancestors & descendants)', icon: viewMode === 'focus' ? <Users size={16} /> : <Crosshair size={16} />, run: () => s.setView(viewMode === 'focus' ? 'all' : 'focus') },
-      { id: 'home', label: 'Go to home person', hint: 'H', icon: <Home size={16} />, run: () => tree.homeId && s.select(tree.homeId, { center: true }) },
-      { id: 'undo', label: 'Undo', hint: '⌘Z', icon: <Undo2 size={16} />, run: s.undo },
-      { id: 'redo', label: 'Redo', hint: '⌘⇧Z', icon: <Redo2 size={16} />, run: s.redo },
-      { id: 'issues', label: 'Check data for problems', icon: <Search size={16} />, keywords: 'issues errors validate', run: () => setShowIssues(true) },
-      { id: 'import', label: 'Import GEDCOM or backup', icon: <Upload size={16} />, run: () => fileRef.current?.click() },
-      { id: 'export-ged', label: 'Export GEDCOM', icon: <FileText size={16} />, keywords: 'download save', run: exportGed },
-      { id: 'export-png', label: 'Export image (PNG)', icon: <Image size={16} />, keywords: 'download picture print', run: () => exportImage('png') },
-      { id: 'dark', label: 'Dark theme', icon: <Moon size={16} />, run: () => s.setTheme('dark') },
-      { id: 'light', label: 'Light theme', icon: <Sun size={16} />, run: () => s.setTheme('light') },
-      { id: 'new', label: 'New tree', icon: <Plus size={16} />, run: () => setNaming('new') },
-      { id: 'keys', label: 'Keyboard shortcuts', hint: '?', icon: <Keyboard size={16} />, run: () => setShowKeys(true) },
-      { id: 'fit', label: 'Fit tree to screen', hint: 'F', icon: <Maximize size={16} />, run: () => document.querySelector<HTMLButtonElement>('[aria-label="Fit tree to screen"]')?.click() },
+      { id: 'research', label: t('Research assistant'), icon: <Telescope size={16} />, keywords: 'plan to-do ancestors find', run: () => setResearch({ id: null }) },
+      { id: 'relate', label: t('Relationship calculator'), icon: <Network size={16} />, keywords: 'how related cousin', run: () => setRelate({ a: tree.homeId ?? null, b: sel !== tree.homeId ? sel : null }) },
+      { id: 'focus', label: viewMode === 'focus' ? t('Show everyone') : t('Focus view (ancestors & descendants)'), icon: viewMode === 'focus' ? <Users size={16} /> : <Crosshair size={16} />, run: () => s.setView(viewMode === 'focus' ? 'all' : 'focus') },
+      { id: 'home', label: t('Go to home person'), hint: 'H', icon: <Home size={16} />, run: () => tree.homeId && s.select(tree.homeId, { center: true }) },
+      { id: 'undo', label: t('Undo'), hint: '⌘Z', icon: <Undo2 size={16} />, run: s.undo },
+      { id: 'redo', label: t('Redo'), hint: '⌘⇧Z', icon: <Redo2 size={16} />, run: s.redo },
+      { id: 'issues', label: t('Check data for problems'), icon: <Search size={16} />, keywords: 'issues errors validate', run: () => setShowIssues(true) },
+      { id: 'import', label: t('Import GEDCOM or backup'), icon: <Upload size={16} />, run: () => fileRef.current?.click() },
+      { id: 'export-ged', label: t('Export GEDCOM'), icon: <FileText size={16} />, keywords: 'download save', run: exportGed },
+      { id: 'export-png', label: t('Export image (PNG)'), icon: <Image size={16} />, keywords: 'download picture print', run: () => exportImage('png') },
+      { id: 'dark', label: t('Dark theme'), icon: <Moon size={16} />, run: () => s.setTheme('dark') },
+      { id: 'light', label: t('Light theme'), icon: <Sun size={16} />, run: () => s.setTheme('light') },
+      ...LOCALES.filter((l) => l.id !== t.locale).map((l) => ({ id: `lang-${l.id}`, label: `${t('Language')}: ${l.name}`, icon: <Languages size={16} />, keywords: 'language langue idioma sprache', run: () => useLocale.getState().setLocale(l.id) })),
+      { id: 'new', label: t('New tree'), icon: <Plus size={16} />, run: () => setNaming('new') },
+      { id: 'keys', label: t('Keyboard shortcuts'), hint: '?', icon: <Keyboard size={16} />, run: () => setShowKeys(true) },
+      { id: 'fit', label: t('Fit tree to screen'), hint: 'F', icon: <Maximize size={16} />, run: () => document.querySelector<HTMLButtonElement>('[data-fit]')?.click() },
     );
     return list;
-  }, [selectedId, tree, viewMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedId, tree, viewMode, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fileInput = (
     <input ref={fileRef} type="file" accept=".ged,.gedcom,.json,text/plain,application/json" hidden
@@ -174,39 +188,43 @@ export default function App() {
         onShortcuts={() => setShowKeys(true)}
         onNewTree={() => setNaming('new')}
         onRenameTree={() => setNaming('rename')}
+        onResearch={() => setResearch({ id: null })}
       />
       <div className="main">
         {empty ? <div style={{ flex: 1, overflow: 'auto' }}><Welcome onImport={() => fileRef.current?.click()} compact /></div> : (
           <>
-            <TreeCanvas key={treeId} tree={tree} layout={layout} issuesBy={issuesBy} onAdd={onAdd} onOpen={onOpen} />
+            <TreeCanvas key={treeId} tree={tree} layout={layout} issuesBy={issuesBy} estBirth={estBirth} onAdd={onAdd} onOpen={onOpen} />
             <div className="view-switch">
-              <div className="seg" role="group" aria-label="View">
-                <button aria-pressed={viewMode === 'all'} onClick={() => s.setView('all')}><Users size={15} /> Everyone</button>
-                <button aria-pressed={viewMode === 'focus'} onClick={() => s.setView('focus')} title="Show ancestors and descendants of the selected person"><Crosshair size={15} /> Focus</button>
+              <div className="seg" role="group" aria-label={t('View')}>
+                <button aria-pressed={viewMode === 'all'} onClick={() => s.setView('all')}><Users size={15} /> {t('Everyone')}</button>
+                <button aria-pressed={viewMode === 'focus'} onClick={() => s.setView('focus')} title={t('Show ancestors and descendants of the selected person')}><Crosshair size={15} /> {t('Focus')}</button>
               </div>
               {s.highlight && (
-                <span className="path-chip" role="status">Showing connection<button onClick={() => s.setHighlight(null)}>Clear</button></span>
+                <span className="path-chip" role="status">{t('Showing connection')}<button onClick={() => s.setHighlight(null)}>{t('Clear')}</button></span>
               )}
               {viewMode === 'focus' && !s.highlight && (
-                <label className="depth">Generations
-                  <input type="range" min={1} max={8} value={depth} onChange={(e) => s.setView('focus', +e.target.value)} aria-label="Generations shown" />
+                <label className="depth">{t('Generations')}
+                  <input type="range" min={1} max={8} value={depth} onChange={(e) => s.setView('focus', +e.target.value)} aria-label={t('Generations shown')} />
                   <b>{depth}</b>
                 </label>
               )}
             </div>
             {panelOpen && sel && (
-              <PersonPanel id={sel.id} onAdd={onAdd} issues={issues.filter((i) => i.personId === sel.id).map((i) => i.message)}
+              <PersonPanel id={sel.id} onAdd={onAdd} issues={issues.filter((i) => i.personId === sel.id).map((i) => t(i.key, i.vars))}
+                estimate={{ birth: estimates.birth.get(sel.id), death: estimates.death.get(sel.id) }}
+                onResearch={(id) => setResearch({ id })}
                 onRelate={(a, b) => setRelate({ a, b: b ?? null })} />
             )}
           </>
         )}
       </div>
-      <div className="sr-only" aria-live="polite">{sel ? `${fullName(sel)} selected` : ''}</div>
+      <div className="sr-only" aria-live="polite">{sel ? t('{name} selected', { name: fullName(sel) }) : ''}</div>
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       {add && <AddPersonDialog kind={add.kind} anchorId={add.id} onClose={() => setAdd(null)} />}
       {relate && <RelationshipDialog initialA={relate.a} initialB={relate.b} onClose={() => setRelate(null)} />}
       {showIssues && <IssuesDialog issues={issues} onClose={() => setShowIssues(false)} />}
       {showKeys && <ShortcutsDialog onClose={() => setShowKeys(false)} />}
+      {research && <ResearchDialog personId={research.id} estimates={estimates} onClose={() => setResearch(null)} />}
       {naming && <NameTreeDialog mode={naming} onClose={() => setNaming(null)} />}
       <Toasts />
     </div>
@@ -216,17 +234,18 @@ export default function App() {
 function NameTreeDialog({ mode, onClose }: { mode: 'new' | 'rename'; onClose: () => void }) {
   const { treeName, renameTree, newTree } = useStore();
   const [name, setName] = useState(mode === 'rename' ? treeName : '');
+  const t = useT();
   const submit = async () => {
     if (!name.trim()) return;
     if (mode === 'rename') renameTree(name.trim()); else await newTree(name.trim());
     onClose();
   };
   return (
-    <Dialog open onClose={onClose} title={mode === 'new' ? 'New tree' : 'Rename tree'} footer={
-      <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!name.trim()} onClick={submit}>{mode === 'new' ? 'Create' : 'Save'}</button></>
+    <Dialog open onClose={onClose} title={mode === 'new' ? t('New tree') : t('Rename tree')} footer={
+      <><button className="btn" onClick={onClose}>{t('Cancel')}</button><button className="btn primary" disabled={!name.trim()} onClick={submit}>{mode === 'new' ? t('Create') : t('Save')}</button></>
     }>
       <form className="dlg-body" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <label className="field"><span>Tree name</span><input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Dupont family" /></label>
+        <label className="field"><span>{t('Tree name')}</span><input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t('e.g. Dupont family')} /></label>
       </form>
     </Dialog>
   );
@@ -234,13 +253,14 @@ function NameTreeDialog({ mode, onClose }: { mode: 'new' | 'rename'; onClose: ()
 
 function Toasts() {
   const { toasts, dismiss, undo } = useStore();
+  const tt = useT();
   return (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className={`toast ${t.tone === 'error' ? 'error' : ''}`}>
           <span>{t.text}</span>
-          {t.undoable && <button onClick={() => { dismiss(t.id); undo(); }}>Undo</button>}
-          <button onClick={() => dismiss(t.id)} aria-label="Dismiss">✕</button>
+          {t.undoable && <button onClick={() => { dismiss(t.id); undo(); }}>{tt('Undo')}</button>}
+          <button onClick={() => dismiss(t.id)} aria-label={tt('Dismiss')}>✕</button>
         </div>
       ))}
     </div>

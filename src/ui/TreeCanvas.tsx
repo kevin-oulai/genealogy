@@ -6,6 +6,7 @@ import { fullName, initials, isLiving, lifespan, parentsOf, childrenOf } from '.
 import type { Person, TreeData } from '../model/types';
 import { useStore } from '../store/store';
 import type { AddKind } from './AddPersonDialog';
+import { t as tr, useT } from '../i18n';
 
 interface View { x: number; y: number; k: number }
 const MIN_K = 0.08, MAX_K = 2.5;
@@ -17,11 +18,14 @@ interface Props {
   tree: TreeData;
   layout: LayoutResult;
   issuesBy: Map<string, number>;
+  /** Estimated birth years for people without a recorded birth date. */
+  estBirth?: Map<string, number>;
   onAdd: (kind: AddKind, id: string) => void;
   onOpen: (id: string) => void;
 }
 
-export function TreeCanvas({ tree, layout, issuesBy, onAdd, onOpen }: Props) {
+export function TreeCanvas({ tree, layout, issuesBy, estBirth, onAdd, onOpen }: Props) {
+  const t = useT();
   const selectedId = useStore((s) => s.selectedId);
   const highlight = useStore((s) => s.highlight);
   const centerRequest = useStore((s) => s.centerRequest);
@@ -417,7 +421,7 @@ export function TreeCanvas({ tree, layout, issuesBy, onAdd, onOpen }: Props) {
       onKeyDown={onKeyDown}
       role="application"
       aria-roledescription="family tree"
-      aria-label="Family tree. Use arrow keys to move between relatives, Enter to open details, P, C, S, M to add parent, child, sibling or partner."
+      aria-label={t('Family tree. Use arrow keys to move between relatives, Enter to open details, P, C, S, M to add parent, child, sibling or partner.')}
     >
       <div ref={worldRef} className={`world ${lod} ${hiSet ? 'dim' : ''}`}>
         <svg className="edges" aria-hidden="true">
@@ -438,6 +442,8 @@ export function TreeCanvas({ tree, layout, issuesBy, onAdd, onOpen }: Props) {
               hi={!!hiSet?.has(n.id)}
               home={n.id === tree.homeId}
               issues={issuesBy.get(n.id) ?? 0}
+              est={p.birth?.date ? undefined : estBirth?.get(n.id)}
+              locale={t.locale}
               tabbable={n.id === tabTarget}
               onSelect={select}
               onOpen={onOpen}
@@ -448,28 +454,29 @@ export function TreeCanvas({ tree, layout, issuesBy, onAdd, onOpen }: Props) {
           <QuickAdd n={sel} o={o} scale={qaScale} onAdd={(k) => onAdd(k, sel.id)} hasTwoParents={parentsOf(tree, sel.id).length >= 2} />
         )}
       </div>
-      {!layout.nodes.size && <div className="empty-hint">No people to show.</div>}
+      {!layout.nodes.size && <div className="empty-hint">{t('No people to show.')}</div>}
       <Minimap layout={layout} vs={vs} selectedId={selectedId} onJump={(wx, wy) => { const { w, h } = size(); animateTo({ k: view.current.k, x: w / 2 - wx * view.current.k, y: h / 2 - wy * view.current.k }, 250); }} />
-      <div className="zoom-ctrls" role="toolbar" aria-label="Zoom">
-        <button className="icon-btn" onClick={() => zoomBy(1.25)} aria-label="Zoom in" title="Zoom in (+)"><Plus size={18} /></button>
-        <button className="icon-btn" onClick={() => zoomBy(0.8)} aria-label="Zoom out" title="Zoom out (−)"><Minus size={18} /></button>
-        <button className="icon-btn" onClick={() => fit()} aria-label="Fit tree to screen" title="Fit to screen (F)"><Maximize size={17} /></button>
-        <button className="icon-btn" onClick={() => tree.homeId && (select(tree.homeId), centerOn(tree.homeId))} aria-label="Go to home person" title="Home person (H)"><Home size={17} /></button>
-        {selectedId && <button className="icon-btn" onClick={() => centerOn(selectedId)} aria-label="Center on selected person" title="Center selected"><LocateFixed size={17} /></button>}
+      <div className="zoom-ctrls" role="toolbar" aria-label={t('Zoom')}>
+        <button className="icon-btn" onClick={() => zoomBy(1.25)} aria-label={t('Zoom in')} title={`${t('Zoom in')} (+)`}><Plus size={18} /></button>
+        <button className="icon-btn" onClick={() => zoomBy(0.8)} aria-label={t('Zoom out')} title={`${t('Zoom out')} (−)`}><Minus size={18} /></button>
+        <button className="icon-btn" data-fit onClick={() => fit()} aria-label={t('Fit tree to screen')} title={`${t('Fit tree to screen')} (F)`}><Maximize size={17} /></button>
+        <button className="icon-btn" onClick={() => tree.homeId && (select(tree.homeId), centerOn(tree.homeId))} aria-label={t('Go to home person')} title={`${t('Go to home person')} (H)`}><Home size={17} /></button>
+        {selectedId && <button className="icon-btn" onClick={() => centerOn(selectedId)} aria-label={t('Center on selected person')} title={t('Center on selected person')}><LocateFixed size={17} /></button>}
       </div>
     </div>
   );
 }
 
-const Card = memo(function Card({ p, x, y, selected, hi, home, issues, tabbable, onSelect, onOpen }: {
-  p: Person; x: number; y: number; selected: boolean; hi: boolean; home: boolean; issues: number; tabbable: boolean;
+const Card = memo(function Card({ p, x, y, selected, hi, home, issues, est, tabbable, onSelect, onOpen }: {
+  p: Person; x: number; y: number; selected: boolean; hi: boolean; home: boolean; issues: number; est?: number; locale: string; tabbable: boolean;
   onSelect: (id: string) => void; onOpen: (id: string) => void;
 }) {
   const name = fullName(p);
   const span = lifespan(p);
   const place = p.birth?.place?.split(',')[0];
   const living = isLiving(p);
-  const label = `${name}${span ? ', ' + span.replace('–', ' to ').replace('b.', 'born') : ''}${home ? ', home person' : ''}${issues ? `, ${issues} data issue${issues > 1 ? 's' : ''}` : ''}`;
+  const estText = est !== undefined ? `~${Math.round(est)}` : '';
+  const label = [name, span.replace('–', ' – '), estText && tr('born about {year} (estimated)', { year: Math.round(est!) }), home && tr('home person'), issues && tr('{count} data issues', { count: issues })].filter(Boolean).join(', ');
   return (
     <button
       className={`card sex-${p.sex} ${selected ? 'selected' : ''} ${hi ? 'hi' : ''} ${living ? '' : 'deceased'}`}
@@ -485,7 +492,7 @@ const Card = memo(function Card({ p, x, y, selected, hi, home, issues, tabbable,
       <span className="avatar" aria-hidden="true">{p.photo ? <img src={p.photo} alt="" draggable={false} /> : initials(p)}</span>
       <span className="info">
         <span className={`nm ${p.given || p.surname ? '' : 'unnamed'}`}>{name}</span>
-        {span && <span className="sub">{span}</span>}
+        {(span || estText) && <span className="sub">{span}{estText && <i className="est" title={tr('Estimated from relatives')}>{span ? ' · ' : ''}{estText}</i>}</span>}
         {place && <span className="sub">{place}</span>}
       </span>
       {home && <Home className="home-mark" size={13} aria-hidden="true" />}
@@ -496,11 +503,12 @@ const Card = memo(function Card({ p, x, y, selected, hi, home, issues, tabbable,
 
 function QuickAdd({ n, o, scale, onAdd, hasTwoParents }: { n: NodeBox; o: LayoutResult['opts']; scale: number; onAdd: (k: AddKind) => void; hasTwoParents: boolean }) {
   const gap = 22;
+  const t = useT();
   const items: { k: AddKind; x: number; y: number; label: string; icon: React.ReactNode; key: string }[] = [
-    ...(hasTwoParents ? [] : [{ k: 'parents' as AddKind, x: n.x, y: n.y - gap, label: 'Add parent', icon: <ArrowUp size={16} />, key: 'P' }]),
-    { k: 'partner', x: n.x + o.cardW / 2 + gap, y: n.y + o.cardH / 2, label: 'Add partner', icon: <Heart size={15} />, key: 'M' },
-    { k: 'child', x: n.x, y: n.y + o.cardH + gap, label: 'Add child', icon: <Baby size={16} />, key: 'C' },
-    { k: 'sibling', x: n.x - o.cardW / 2 - gap, y: n.y + o.cardH / 2, label: 'Add sibling', icon: <Users size={15} />, key: 'S' },
+    ...(hasTwoParents ? [] : [{ k: 'parents' as AddKind, x: n.x, y: n.y - gap, label: t('Add parent'), icon: <ArrowUp size={16} />, key: 'P' }]),
+    { k: 'partner', x: n.x + o.cardW / 2 + gap, y: n.y + o.cardH / 2, label: t('Add partner'), icon: <Heart size={15} />, key: 'M' },
+    { k: 'child', x: n.x, y: n.y + o.cardH + gap, label: t('Add child'), icon: <Baby size={16} />, key: 'C' },
+    { k: 'sibling', x: n.x - o.cardW / 2 - gap, y: n.y + o.cardH / 2, label: t('Add sibling'), icon: <Users size={15} />, key: 'S' },
   ];
   return (
     <>
@@ -534,7 +542,7 @@ function Minimap({ layout, vs, selectedId, onJump }: { layout: LayoutResult; vs:
     onJump((e.clientX - r.left - ox) / s, (e.clientY - r.top - oy) / s);
   };
   return (
-    <svg className="minimap" viewBox={`0 0 ${W} ${H}`} onPointerDown={jump} onPointerMove={(e) => e.buttons && jump(e)} aria-label="Minimap" role="img">
+    <svg className="minimap" viewBox={`0 0 ${W} ${H}`} onPointerDown={jump} onPointerMove={(e) => e.buttons && jump(e)} aria-label={tr('Minimap')} role="img">
       {[...layout.nodes.values()].map((n) => (
         <rect key={n.id} className={`n ${n.id === selectedId ? 'sel' : ''}`} x={(n.x - o.cardW / 2) * s + ox} y={n.y * s + oy} width={Math.max(1.5, o.cardW * s)} height={Math.max(1.5, o.cardH * s)} rx={1} />
       ))}

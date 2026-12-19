@@ -8,7 +8,7 @@
  * (the most widely supported version) in UTF-8.
  */
 import { normalizeDate } from '../model/dates';
-import type { ChildRelation, Family, Person, Sex, TreeData } from '../model/types';
+import type { ChildRelation, Family, Person, Sex, Source, TreeData } from '../model/types';
 import { emptyTree, uid } from '../model/types';
 
 interface Node { level: number; xref?: string; tag: string; value: string; children: Node[] }
@@ -50,6 +50,24 @@ export function importGedcom(text: string): ImportResult {
   const notes = new Map<string, string>();
   for (const r of roots) if (r.tag === 'NOTE' && r.xref) notes.set(r.xref, r.value);
   const noteText = (n: Node) => (/^@.+@$/.test(n.value.trim()) ? notes.get(n.value.trim()) ?? '' : n.value);
+  const sourceRecs = new Map<string, Node>();
+  for (const r of roots) if (r.tag === 'SOUR' && r.xref) sourceRecs.set(r.xref, r);
+  /** A citation: pointer to a SOUR record (TITL, PUBL/AUTH) or inline text, with PAGE (URL or locator) and NOTE. */
+  const citation = (n: Node): Source | null => {
+    const rec = /^@.+@$/.test(n.value.trim()) ? sourceRecs.get(n.value.trim()) : undefined;
+    const title = rec ? val(child(rec, 'TITL')) || val(child(rec, 'ABBR')) : n.value.trim();
+    const page = val(child(n, 'PAGE'));
+    const www = val(child(n, 'WWW')) || val(child(n, '_LINK')) || (rec ? val(child(rec, 'WWW')) : '');
+    const s: Source = { title: title || page || 'Source' };
+    const url = www || (/^https?:\/\//i.test(page) ? page : '');
+    if (url) s.url = url;
+    if (page && page !== url) s.ref = page;
+    const prov = rec ? val(child(rec, 'PUBL')) || val(child(rec, 'AUTH')) : '';
+    if (prov) s.provider = prov;
+    const note = children(n, 'NOTE').map(noteText).filter(Boolean).join('\n');
+    if (note) s.note = note;
+    return title || page || url ? s : null;
+  };
 
   const event = (n: Node | undefined) => {
     if (!n) return undefined;
@@ -87,7 +105,9 @@ export function importGedcom(text: string): ImportResult {
     if (occu) p.occupation = occu;
     const ns = children(r, 'NOTE').map(noteText).filter(Boolean);
     if (ns.length) p.notes = ns.join('\n\n');
-    for (const c of r.children) if (!['NAME', 'SEX', 'BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'OCCU', 'NOTE', 'FAMS', 'FAMC', 'CHAN', '_UID', 'UID', 'RIN', 'RFN'].includes(c.tag)) skipped.add(`INDI.${c.tag}`);
+    const srcs = children(r, 'SOUR').map(citation).filter((s): s is Source => !!s);
+    if (srcs.length) p.sources = srcs;
+    for (const c of r.children) if (!['NAME', 'SEX', 'BIRT', 'CHR', 'BAPM', 'DEAT', 'BURI', 'OCCU', 'NOTE', 'SOUR', 'FAMS', 'FAMC', 'CHAN', '_UID', 'UID', 'RIN', 'RFN'].includes(c.tag)) skipped.add(`INDI.${c.tag}`);
     for (const fc of children(r, 'FAMC')) {
       const pedi = val(child(fc, 'PEDI')).toLowerCase();
       if (pedi === 'adopted' || pedi === 'foster') pediMap.push([fc.value.trim(), id, pedi]);
@@ -113,7 +133,7 @@ export function importGedcom(text: string): ImportResult {
     }
     tree.families[f.id] = f;
   }
-  for (const r of roots) if (!['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE', 'SUBM'].includes(r.tag)) skipped.add(r.tag);
+  for (const r of roots) if (!['HEAD', 'TRLR', 'INDI', 'FAM', 'NOTE', 'SUBM', 'SOUR'].includes(r.tag)) skipped.add(r.tag);
   tree.homeId = Object.keys(tree.persons)[0];
   return { tree, stats: { persons: Object.keys(tree.persons).length, families: Object.keys(tree.families).length, skipped: [...skipped] } };
 }
@@ -157,6 +177,12 @@ export function exportGedcom(t: TreeData, treeName = 'Family tree'): string {
   let i = 1, j = 1;
   for (const id of Object.keys(t.persons)) x.set(id, `@I${i++}@`);
   for (const id of Object.keys(t.families)) x.set(id, `@F${j++}@`);
+  // one SOUR record per distinct (title, provider); citations point to it
+  const srcX = new Map<string, { x: string; s: Source }>();
+  for (const p of Object.values(t.persons)) for (const s of p.sources ?? []) {
+    const k = `${s.title}\u0000${s.provider ?? ''}`;
+    if (!srcX.has(k)) srcX.set(k, { x: `@S${srcX.size + 1}@`, s });
+  }
   out.push('0 HEAD', '1 SOUR ROOTS', '2 NAME Roots Family Tree Maker', '1 GEDC', '2 VERS 5.5.1', '2 FORM LINEAGE-LINKED', '1 CHAR UTF-8');
   out.push(`1 DATE ${new Date().toUTCString().slice(5, 16).toUpperCase()}`);
   out.push(`1 FILE ${treeName.replace(/[^\w .-]/g, '')}.ged`, '1 SUBM @U1@', '0 @U1@ SUBM', '1 NAME Roots user');
@@ -177,6 +203,12 @@ export function exportGedcom(t: TreeData, treeName = 'Family tree'): string {
     ev(1, 'DEAT', p.death, !!p.deceased);
     if (p.occupation) out.push(`1 OCCU ${p.occupation}`);
     if (p.notes) wrap(1, 'NOTE', p.notes, out);
+    for (const s of p.sources ?? []) {
+      out.push(`1 SOUR ${srcX.get(`${s.title}\u0000${s.provider ?? ''}`)!.x}`);
+      if (s.url || s.ref) out.push(`2 PAGE ${s.url ?? s.ref}`);
+      if (s.url && s.ref && s.ref !== s.url) out.push(`2 NOTE ${s.ref}`);
+      if (s.note) wrap(2, 'NOTE', s.note, out);
+    }
     for (const f of Object.values(t.families)) {
       if (f.children.includes(p.id)) {
         out.push(`1 FAMC ${x.get(f.id)}`);
@@ -198,6 +230,11 @@ export function exportGedcom(t: TreeData, treeName = 'Family tree'): string {
     if (f.type === 'married' || f.marriage) ev(1, 'MARR', f.marriage, true);
     if (f.type === 'divorced') out.push('1 DIV Y');
     for (const c of f.children) out.push(`1 CHIL ${x.get(c)}`);
+  }
+  for (const { x: sx, s } of srcX.values()) {
+    out.push(`0 ${sx} SOUR`);
+    wrap(1, 'TITL', s.title, out);
+    if (s.provider) out.push(`1 PUBL ${s.provider}`);
   }
   out.push('0 TRLR');
   return out.join('\n') + '\n';

@@ -25,6 +25,17 @@ export interface Person {
   notes?: string;
   /** Small data-URL thumbnail (resized client-side). */
   photo?: string;
+  /** Citations: where the information came from. */
+  sources?: Source[];
+}
+
+export interface Source {
+  title: string;
+  url?: string;
+  /** Provider id when imported by the research assistant. */
+  provider?: string;
+  ref?: string;
+  note?: string;
 }
 
 export type ChildRelation = 'birth' | 'adopted' | 'foster' | 'step';

@@ -5,6 +5,7 @@ import { searchPersons } from '../model/search';
 import { useStore } from '../store/store';
 import { MiniAvatar } from './common';
 import { fold } from '../model/search';
+import { useT } from '../i18n';
 
 export interface Command { id: string; label: string; hint?: string; icon?: ReactNode; run: () => void; keywords?: string }
 
@@ -15,6 +16,7 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const t = useT();
 
   useEffect(() => {
     const d = ref.current!;
@@ -46,13 +48,13 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
 
   const firstCmd = items.findIndex((i) => i.type === 'cmd');
   return (
-    <dialog ref={ref} className="dlg palette" aria-label="Search people and commands" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className="dlg palette" aria-label={t('Search people and commands')} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()}>
       {open && (
         <>
           <div className="palette-input">
             <Search size={20} aria-hidden="true" />
             <input
-              autoFocus value={q} placeholder="Search people (try “marie 1850”) or type a command…" role="combobox" aria-expanded="true" aria-controls="palette-list"
+              autoFocus value={q} placeholder={t('Search people (try “marie 1850”) or type a command…')} role="combobox" aria-expanded="true" aria-controls="palette-list"
               aria-activedescendant={items[active] ? `pi-${active}` : undefined}
               onChange={(e) => { setQ(e.target.value); setActive(0); }}
               onKeyDown={(e) => {
@@ -64,9 +66,9 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
             <kbd>Esc</kbd>
           </div>
           <ul className="palette-list" id="palette-list" role="listbox" ref={listRef}>
-            {items.length === 0 && <div className="palette-empty">{q ? `No one matches “${q}”.` : 'Start typing a name.'}</div>}
+            {items.length === 0 && <div className="palette-empty">{q ? t('No one matches “{q}”.', { q }) : t('Start typing a name.')}</div>}
             {items.map((it, i) => (
-              <FragmentWithHeader key={it.type + it.id} header={i === 0 && it.type === 'person' ? 'People' : i === firstCmd ? 'Actions' : null}>
+              <FragmentWithHeader key={it.type + it.id} header={i === 0 && it.type === 'person' ? t('People') : i === firstCmd ? t('Actions') : null}>
                 <li id={`pi-${i}`} role="option" aria-selected={i === active} onMouseMove={() => setActive(i)} onClick={() => run(i)}>
                   {it.type === 'person' ? (
                     <>

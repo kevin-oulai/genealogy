@@ -8,12 +8,30 @@
  * by marriage ("in-law", step-) are derived by trying the spouse of either
  * end. As a last resort we return the shortest kinship path.
  */
-import { fullName, indexOf } from './people';
+import { indexOf } from './people';
 import type { Sex, TreeData } from './types';
 
+/** Language-neutral description of a relationship (B relative to A). */
+export type Kin =
+  | { k: 'self' }
+  | { k: 'blood'; a: number; b: number; sex: Sex; half: boolean }
+  | { k: 'spouse'; sex: Sex }
+  | { k: 'childInLaw'; sex: Sex }
+  | { k: 'siblingInLaw'; sex: Sex }
+  | { k: 'parentInLaw'; sex: Sex }
+  | { k: 'stepParent'; sex: Sex }
+  | { k: 'stepChild'; sex: Sex }
+  | { k: 'auntByMarriage'; a: number; sex: Sex }
+  | { k: 'spouseOf'; sex: Sex; of: Kin }
+  | { k: 'partnersRel'; of: Kin }
+  | { k: 'path'; steps: { rel: 'parent' | 'child' | 'partner' | 'sibling'; sex: Sex }[] }
+  | { k: 'none' };
+
 export interface Relationship {
-  /** e.g. "second cousin once removed" — describes B relative to A. */
+  /** English label, e.g. "second cousin once removed" — describes B relative to A. */
   label: string;
+  /** Structured form, formatted per language by i18n/kinship. */
+  kin: Kin;
   /** People along the connecting path, from A to B. */
   path: string[];
   /** Common ancestor(s) for blood relationships. */
@@ -70,7 +88,7 @@ export function bloodTerm(a: number, b: number, sexB: Sex, half = false): string
 }
 
 function bloodRelation(t: TreeData, a: string, b: string): Relationship | null {
-  if (a === b) return { label: 'self', path: [a], kind: 'self' };
+  if (a === b) return { label: 'self', kin: { k: 'self' }, path: [a], kind: 'self' };
   const A = ancestorDistances(t, a), B = ancestorDistances(t, b);
   let best = Infinity;
   let commons: string[] = [];
@@ -89,7 +107,8 @@ function bloodRelation(t: TreeData, a: string, b: string): Relationship | null {
     const sameLevel = commons.filter((c) => A.get(c)!.d === da);
     half = sameLevel.length < 2 || !Object.values(t.families).some((f) => f.partners.length === 2 && sameLevel.includes(f.partners[0]) && sameLevel.includes(f.partners[1]));
   }
-  const label = bloodTerm(da, db, t.persons[b]?.sex ?? 'U', half);
+  const kin: Kin = { k: 'blood', a: da, b: db, sex: t.persons[b]?.sex ?? 'U', half };
+  const label = kinEn(kin);
   // A → … → common ancestor → … → B
   const pathA: string[] = [];
   let cur: string | null = ca;
@@ -97,52 +116,48 @@ function bloodRelation(t: TreeData, a: string, b: string): Relationship | null {
   const pathB: string[] = [];
   cur = B.get(ca)!.via;
   while (cur) { pathB.push(cur); cur = B.get(cur)!.via; }
-  return { label, path: [...pathA, ...pathB], common: commons.filter((c) => A.get(c)!.d === da), kind: 'blood' };
+  return { label, kin, path: [...pathA, ...pathB], common: commons.filter((c) => A.get(c)!.d === da), kind: 'blood' };
 }
-
-const inLaw = (term: string) => {
-  if (/^(son|daughter|child|father|mother|parent|brother|sister|sibling)$/.test(term)) return `${term}-in-law`;
-  return null;
-};
 
 export function relationship(t: TreeData, a: string, b: string): Relationship {
   const blood = bloodRelation(t, a, b);
   if (blood) return blood;
   const idx = indexOf(t);
   const spouses = (id: string) => (idx.ownFams.get(id) ?? []).flatMap((f) => f.partners.filter((p) => p !== id));
-  const sexB = t.persons[b]?.sex ?? 'U';
-  if (spouses(a).includes(b)) return { label: g(sexB, 'husband', 'wife', 'partner'), path: [a, b], kind: 'marriage' };
+  const sex = t.persons[b]?.sex ?? 'U';
+  const mk = (kin: Kin, path: string[], kind: Relationship['kind']): Relationship => ({ label: kinEn(kin), kin, path, kind });
+  if (spouses(a).includes(b)) return mk({ k: 'spouse', sex }, [a, b], 'marriage');
   // B is the spouse of A's blood relative R
   for (const s of spouses(b)) {
     const r = bloodRelation(t, a, s);
-    if (r && r.kind === 'blood') {
-      const term = r.label;
-      const sp = g(sexB, 'husband', 'wife', 'partner');
-      let label: string;
-      if (/^(half-)?(son|daughter|child|brother|sister|sibling)$/.test(term)) {
-        const base = term.replace('half-', '');
-        label = base === 'son' || base === 'daughter' || base === 'child' ? g(sexB, 'son', 'daughter', 'child') + '-in-law' : g(sexB, 'brother', 'sister', 'sibling') + '-in-law';
-      } else if (/^(father|mother|parent)$/.test(term)) label = g(sexB, 'stepfather', 'stepmother', 'step-parent');
-      else if (/(uncle|aunt|pibling)$/.test(term)) label = term.replace(/(uncle|aunt|pibling)$/, g(sexB, 'uncle', 'aunt', 'pibling')) + ' (by marriage)';
-      else label = `${sp} of ${term}`;
-      return { label, path: [...r.path, b], kind: 'marriage' };
+    if (r && r.kin.k === 'blood') {
+      const { a: x, b: y } = r.kin;
+      let kin: Kin;
+      if (x === 0 && y === 1) kin = { k: 'childInLaw', sex };
+      else if (x === 1 && y === 1) kin = { k: 'siblingInLaw', sex };
+      else if (x === 1 && y === 0) kin = { k: 'stepParent', sex };
+      else if (y === 1 && x >= 2) kin = { k: 'auntByMarriage', a: x, sex };
+      else kin = { k: 'spouseOf', sex, of: r.kin };
+      return mk(kin, [...r.path, b], 'marriage');
     }
   }
   // B is a blood relative of A's spouse
   for (const s of spouses(a)) {
     const r = bloodRelation(t, s, b);
-    if (r && r.kind === 'blood') {
-      const term = r.label;
-      let label: string;
-      if (/^(son|daughter|child)$/.test(term)) label = g(sexB, 'stepson', 'stepdaughter', 'stepchild');
-      else label = inLaw(term.replace('half-', '')) ?? `partner's ${term}`;
-      return { label, path: [a, ...r.path], kind: 'marriage' };
+    if (r && r.kin.k === 'blood') {
+      const { a: x, b: y } = r.kin;
+      let kin: Kin;
+      if (x === 0 && y === 1) kin = { k: 'stepChild', sex };
+      else if (x === 1 && y === 0) kin = { k: 'parentInLaw', sex };
+      else if (x === 1 && y === 1) kin = { k: 'siblingInLaw', sex };
+      else kin = { k: 'partnersRel', of: r.kin };
+      return mk(kin, [a, ...r.path], 'marriage');
     }
   }
   // Fallback: shortest path through any kinship link.
   const path = shortestPath(t, a, b);
-  if (path) return { label: describePath(t, path), path, kind: 'path' };
-  return { label: 'not related (no connection in this tree)', path: [], kind: 'none' };
+  if (path) return mk({ k: 'path', steps: pathSteps(t, path) }, path, 'path');
+  return mk({ k: 'none' }, [], 'none');
 }
 
 export function shortestPath(t: TreeData, a: string, b: string): string[] | null {
@@ -163,20 +178,38 @@ export function shortestPath(t: TreeData, a: string, b: string): string[] | null
   return path;
 }
 
-/** "father's wife's brother" style description of a path. */
-export function describePath(t: TreeData, path: string[]): string {
+export function pathSteps(t: TreeData, path: string[]) {
   const idx = indexOf(t);
-  const steps: string[] = [];
+  const steps: { rel: 'parent' | 'child' | 'partner' | 'sibling'; sex: Sex }[] = [];
   for (let i = 1; i < path.length; i++) {
     const from = path[i - 1], to = path[i];
     const sex = t.persons[to]?.sex ?? 'U';
-    const isParent = (idx.parentFams.get(from) ?? []).some((f) => f.partners.includes(to));
-    const isChild = (idx.ownFams.get(from) ?? []).some((f) => f.children.includes(to));
-    const isPartner = (idx.ownFams.get(from) ?? []).some((f) => f.partners.includes(to));
-    steps.push(isParent ? g(sex, 'father', 'mother', 'parent') : isChild ? g(sex, 'son', 'daughter', 'child') : isPartner ? g(sex, 'husband', 'wife', 'partner') : g(sex, 'brother', 'sister', 'sibling'));
+    const rel = (idx.parentFams.get(from) ?? []).some((f) => f.partners.includes(to)) ? 'parent'
+      : (idx.ownFams.get(from) ?? []).some((f) => f.children.includes(to)) ? 'child'
+      : (idx.ownFams.get(from) ?? []).some((f) => f.partners.includes(to)) ? 'partner' : 'sibling';
+    steps.push({ rel, sex });
   }
-  return steps.join("'s ");
+  return steps;
 }
 
-export const relationSentence = (t: TreeData, a: string, b: string, r: Relationship) =>
-  r.kind === 'self' ? 'Same person' : `${fullName(t.persons[b])} is ${fullName(t.persons[a])}'s ${r.label}`;
+/** "father's wife's brother" style description of a path. */
+export const describePath = (t: TreeData, path: string[]) => kinEn({ k: 'path', steps: pathSteps(t, path) });
+
+/** English formatter (the other languages live in i18n/kinship). */
+export function kinEn(k: Kin): string {
+  switch (k.k) {
+    case 'self': return 'self';
+    case 'blood': return bloodTerm(k.a, k.b, k.sex, k.half);
+    case 'spouse': return g(k.sex, 'husband', 'wife', 'partner');
+    case 'childInLaw': return g(k.sex, 'son', 'daughter', 'child') + '-in-law';
+    case 'siblingInLaw': return g(k.sex, 'brother', 'sister', 'sibling') + '-in-law';
+    case 'parentInLaw': return g(k.sex, 'father', 'mother', 'parent') + '-in-law';
+    case 'stepParent': return g(k.sex, 'stepfather', 'stepmother', 'step-parent');
+    case 'stepChild': return g(k.sex, 'stepson', 'stepdaughter', 'stepchild');
+    case 'auntByMarriage': return bloodTerm(k.a, 1, k.sex) + ' (by marriage)';
+    case 'spouseOf': return `${g(k.sex, 'husband', 'wife', 'partner')} of ${kinEn(k.of)}`;
+    case 'partnersRel': return `partner's ${kinEn(k.of)}`;
+    case 'path': return k.steps.map((s) => ({ parent: g(s.sex, 'father', 'mother', 'parent'), child: g(s.sex, 'son', 'daughter', 'child'), partner: g(s.sex, 'husband', 'wife', 'partner'), sibling: g(s.sex, 'brother', 'sister', 'sibling') })[s.rel]).join("'s ");
+    case 'none': return 'not related (no connection in this tree)';
+  }
+}

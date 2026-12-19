@@ -6,6 +6,7 @@ import { possibleDuplicates, searchPersons } from '../model/search';
 import type { Family, Sex, TreeData } from '../model/types';
 import { useStore } from '../store/store';
 import { Dialog, DraftDate, MiniAvatar } from './common';
+import { t as tr, useT } from '../i18n';
 
 export type AddKind = 'parents' | 'partner' | 'child' | 'sibling';
 
@@ -33,9 +34,9 @@ function initialSlots(tree: TreeData, kind: AddKind, anchorId: string, famId?: s
     const existing = pf?.partners.map((p) => tree.persons[p]) ?? [];
     if (existing.length === 1) {
       const sex = opposite(existing[0].sex);
-      return [blank('p', sex, sex === 'M' ? a.surname : '', sex === 'M' ? 'Father' : sex === 'F' ? 'Mother' : 'Parent')];
+      return [blank('p', sex, sex === 'M' ? a.surname : '', tr(sex === 'M' ? 'Father' : sex === 'F' ? 'Mother' : 'Parent'))];
     }
-    return [blank('f', 'M', a.surname, 'Father'), blank('m', 'F', '', 'Mother')];
+    return [blank('f', 'M', a.surname, tr('Father')), blank('m', 'F', '', tr('Mother'))];
   }
   if (kind === 'partner') return [blank('x', opposite(a.sex))];
   if (kind === 'child') {
@@ -57,10 +58,11 @@ export function AddPersonDialog({ kind, anchorId, onClose }: { kind: AddKind; an
   const [unionType, setUnionType] = useState<'married' | 'partner'>('married');
   const [slots, setSlots] = useState<Slot[]>(() => initialSlots(tree, kind, anchorId, defaultFam));
   const [added, setAdded] = useState(0);
+  const t = useT();
 
   if (!anchor) return null;
   const name = fullName(anchor);
-  const title = { parents: `Add parents of ${name}`, partner: `Add partner of ${name}`, child: `Add child of ${name}`, sibling: `Add sibling of ${name}` }[kind];
+  const title = t({ parents: 'Add parents of {name}', partner: 'Add partner of {name}', child: 'Add child of {name}', sibling: 'Add sibling of {name}' }[kind], { name });
   const canSave = slots.some(filled);
 
   const update = (i: number, patch: Partial<Slot>) => setSlots((ss) => ss.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -71,15 +73,15 @@ export function AddPersonDialog({ kind, anchorId, onClose }: { kind: AddKind; an
       !filled(s) ? null : s.existing ? { existing: s.existing } : {
         create: { given: s.given, surname: s.surname, sex: s.sex, birthDate: s.birth, birthPlace: s.birthPlace, deathDate: s.death },
       });
-    const names = slots.filter(filled).map((s) => (s.existing ? fullName(tree.persons[s.existing]) : [s.given, s.surname].filter(Boolean).join(' ') || 'Unnamed')).join(' & ');
-    const label = { parents: `Added ${names} as parent${refs.filter(Boolean).length > 1 ? 's' : ''}`, partner: `Added partner ${names}`, child: `Added child ${names}`, sibling: `Added sibling ${names}` }[kind];
-    const ok = apply(label, (t) => {
+    const names = slots.filter(filled).map((s) => (s.existing ? fullName(tree.persons[s.existing]) : [s.given, s.surname].filter(Boolean).join(' ') || t('Unnamed'))).join(' & ');
+    const label = kind === 'parents' ? t('Added {names} as parent', { names, count: refs.filter(Boolean).length }) : t({ partner: 'Added partner {names}', child: 'Added child {names}', sibling: 'Added sibling {names}' }[kind], { names });
+    const ok = apply(label, (d) => {
       for (const ref of refs) {
         if (!ref) continue;
-        if (kind === 'parents') addParent(t, anchorId, ref);
-        else if (kind === 'partner') addPartner(t, anchorId, ref, unionType);
-        else if (kind === 'child') addChild(t, anchorId, famId, ref);
-        else addSibling(t, anchorId, ref);
+        if (kind === 'parents') addParent(d, anchorId, ref);
+        else if (kind === 'partner') addPartner(d, anchorId, ref, unionType);
+        else if (kind === 'child') addChild(d, anchorId, famId, ref);
+        else addSibling(d, anchorId, ref);
       }
     });
     if (!ok) return;
@@ -99,34 +101,34 @@ export function AddPersonDialog({ kind, anchorId, onClose }: { kind: AddKind; an
       title={title}
       footer={
         <>
-          {added > 0 && <span className="muted" style={{ alignSelf: 'center' }}>{added} added</span>}
+          {added > 0 && <span className="muted" style={{ alignSelf: 'center' }}>{t('{count} added', { count: added })}</span>}
           <span className="spacer" />
-          <button className="btn" onClick={onClose}>Cancel</button>
-          {(kind === 'child' || kind === 'sibling') && <button className="btn" disabled={!canSave} onClick={() => save(true)}>Save & add another</button>}
-          <button className="btn primary" disabled={!canSave} onClick={() => save(false)}>Save</button>
+          <button className="btn" onClick={onClose}>{t('Cancel')}</button>
+          {(kind === 'child' || kind === 'sibling') && <button className="btn" disabled={!canSave} onClick={() => save(true)}>{t('Save & add another')}</button>}
+          <button className="btn primary" disabled={!canSave} onClick={() => save(false)}>{t('Save')}</button>
         </>
       }
     >
       <form className="dlg-body person-form" onSubmit={(e) => { e.preventDefault(); save(false); }}>
         {multiFamily && (
           <label className="field">
-            <span>Other parent</span>
+            <span>{t('Other parent')}</span>
             <select className="select input" value={famId ?? ''} onChange={(e) => {
               const v = e.target.value || null;
               setFamId(v);
               setSlots((ss) => ss.map((s) => (s.given || s.existing ? s : { ...s, surname: initialSlots(tree, 'child', anchorId, v)[0].surname })));
             }}>
               {ownFams.map((f) => <option key={f.id} value={f.id}>{familyLabel(tree, f, anchorId)}</option>)}
-              <option value="">Someone else / unknown</option>
+              <option value="">{t('Someone else / unknown')}</option>
             </select>
           </label>
         )}
         {kind === 'partner' && (
           <div className="field">
-            <span className="label">Relationship</span>
-            <div className="seg" role="group" aria-label="Relationship type">
-              <button type="button" aria-pressed={unionType === 'married'} onClick={() => setUnionType('married')}>Married</button>
-              <button type="button" aria-pressed={unionType === 'partner'} onClick={() => setUnionType('partner')}>Partners</button>
+            <span className="label">{t('Relationship')}</span>
+            <div className="seg" role="group" aria-label={t('Relationship type')}>
+              <button type="button" aria-pressed={unionType === 'married'} onClick={() => setUnionType('married')}>{t('Married')}</button>
+              <button type="button" aria-pressed={unionType === 'partner'} onClick={() => setUnionType('partner')}>{t('Partners')}</button>
             </div>
           </div>
         )}
@@ -153,6 +155,7 @@ function SlotFields({ slot, tree, kind, anchorId, exclude, autoFocus, wrap, onCh
   slot: Slot; tree: TreeData; kind: AddKind; anchorId: string; exclude: string[]; autoFocus: boolean; wrap: boolean; onChange: (p: Partial<Slot>) => void;
 }) {
   const query = `${slot.given} ${slot.surname}`.trim();
+  const t = useT();
   const suggestions = useMemo(() => {
     if (slot.existing || slot.given.trim().length < 2) return [];
     // Don't offer people that would create impossible relationships.
@@ -171,42 +174,42 @@ function SlotFields({ slot, tree, kind, anchorId, exclude, autoFocus, wrap, onCh
       <Link2 size={16} aria-hidden="true" />
       <MiniAvatar p={tree.persons[slot.existing]} />
       <b>{fullName(tree.persons[slot.existing])} <small className="muted">{lifespan(tree.persons[slot.existing])}</small></b>
-      <button type="button" className="btn sm ghost" onClick={() => onChange({ existing: null })}>Unlink</button>
+      <button type="button" className="btn sm ghost" onClick={() => onChange({ existing: null })}>{t('Unlink')}</button>
     </div>
   ) : (
     <>
       <div className="grid2">
-        <label className="field"><span>First & middle names</span>
+        <label className="field"><span>{t('First & middle names')}</span>
           <input className="input" value={slot.given} autoFocus={autoFocus} autoComplete="off" autoCapitalize="words" onChange={(e) => onChange({ given: e.target.value })} />
         </label>
-        <label className="field"><span>Surname at birth</span>
+        <label className="field"><span>{t('Surname at birth')}</span>
           <input className="input" value={slot.surname} autoComplete="off" autoCapitalize="words" onChange={(e) => onChange({ surname: e.target.value })} />
         </label>
       </div>
       <div className="field">
-        <span className="label">Sex</span>
-        <div className="seg" role="group" aria-label="Sex">
+        <span className="label">{t('Sex')}</span>
+        <div className="seg" role="group" aria-label={t('Sex')}>
           {([['M', 'Male'], ['F', 'Female'], ['X', 'Other'], ['U', 'Unknown']] as [Sex, string][]).map(([v, l]) => (
-            <button type="button" key={v} aria-pressed={slot.sex === v} onClick={() => onChange({ sex: v })}>{l}</button>
+            <button type="button" key={v} aria-pressed={slot.sex === v} onClick={() => onChange({ sex: v })}>{t(l)}</button>
           ))}
         </div>
       </div>
       <div className="grid2">
-        <DraftDate label="Born" value={slot.birth} onChange={(v) => onChange({ birth: v })} />
-        <label className="field"><span>Birthplace</span>
-          <input className="input" value={slot.birthPlace} autoComplete="off" placeholder="City, Country" onChange={(e) => onChange({ birthPlace: e.target.value })} />
+        <DraftDate label={t('Born')} value={slot.birth} onChange={(v) => onChange({ birth: v })} />
+        <label className="field"><span>{t('Birthplace')}</span>
+          <input className="input" value={slot.birthPlace} autoComplete="off" placeholder={t('City, Country')} onChange={(e) => onChange({ birthPlace: e.target.value })} />
           <span className="hint"> </span>
         </label>
       </div>
       <div className="grid2">
-        <DraftDate label="Died (leave empty if living)" value={slot.death} onChange={(v) => onChange({ death: v })} />
+        <DraftDate label={t('Died (leave empty if living)')} value={slot.death} onChange={(v) => onChange({ death: v })} />
       </div>
       {suggestions.length > 0 && (
-        <div className={`suggest ${suggestions.some((p) => dupIds.has(p.id)) ? '' : 'neutral'}`} role="region" aria-label="Matching people already in this tree">
-          <p>{suggestions.some((p) => dupIds.has(p.id)) ? 'This person may already be in your tree — link instead of duplicating?' : 'Already in your tree?'}</p>
+        <div className={`suggest ${suggestions.some((p) => dupIds.has(p.id)) ? '' : 'neutral'}`} role="region" aria-label={t('Matching people already in this tree')}>
+          <p>{suggestions.some((p) => dupIds.has(p.id)) ? t('This person may already be in your tree — link instead of duplicating?') : t('Already in your tree?')}</p>
           {suggestions.map((p) => (
             <button type="button" key={p.id} onClick={() => onChange({ existing: p.id })}>
-              <Link2 size={14} aria-hidden="true" /> Link {fullName(p)} <span>{lifespan(p) || 'no dates'}</span>
+              <Link2 size={14} aria-hidden="true" /> {t('Link {name}', { name: fullName(p) })} <span>{lifespan(p) || t('no dates')}</span>
             </button>
           ))}
         </div>

@@ -1,0 +1,11 @@
+/** English is the source language: keys are the English strings. Only plural variants live here. */
+export const en: Record<string, string> = {
+  'Imported {count} people|one': 'Imported {count} person',
+  'Added {names} as parent|other': 'Added {names} as parents',
+  'Common ancestors|one': 'Common ancestor',
+  'Data checks: {count} issues|one': 'Data checks: {count} issue',
+  '{count} years old|one': '{count} year old',
+  '{count} unlikely results|one': '{count} unlikely result',
+  '{count} generations|one': '{count} generation',
+  '{count} data issues|one': '{count} data issue',
+};

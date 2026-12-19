@@ -181,7 +181,27 @@ export function parseStored(stored: string | undefined): ParsedDate | null {
   return parseDate(stored);
 }
 
-const humanPart = (p: DatePart) => [p.d, p.m ? SHORT_MONTHS[p.m - 1] : undefined, p.y].filter((x) => x !== undefined).join(' ');
+// ---------------------------------------------------------------- localisation
+type DateLocale = 'en' | 'fr' | 'es' | 'de';
+let dl: DateLocale = 'en';
+let months = SHORT_MONTHS;
+const WORDS: Record<DateLocale, { abt: string; cal: string; bef: string; aft: string; short: string; born: string }> = {
+  en: { abt: 'c.', cal: 'calc.', bef: 'before', aft: 'after', short: 'c.', born: 'b.' },
+  fr: { abt: 'vers', cal: 'calc.', bef: 'avant', aft: 'après', short: 'v.', born: '°' },
+  es: { abt: 'hacia', cal: 'calc.', bef: 'antes de', aft: 'después de', short: 'h.', born: 'n.' },
+  de: { abt: 'um', cal: 'err.', bef: 'vor', aft: 'nach', short: 'ca.', born: '*' },
+};
+export function setDateLocale(l: string) {
+  dl = (['en', 'fr', 'es', 'de'].includes(l) ? l : 'en') as DateLocale;
+  try {
+    const f = new Intl.DateTimeFormat(dl, { month: 'short', timeZone: 'UTC' });
+    months = Array.from({ length: 12 }, (_, i) => f.format(new Date(Date.UTC(2000, i, 1))).replace(/\.$/, ''));
+  } catch { months = SHORT_MONTHS; }
+  if (dl === 'en') months = SHORT_MONTHS;
+}
+export const dateWords = () => WORDS[dl];
+
+const humanPart = (p: DatePart) => [p.d, p.m ? months[p.m - 1] : undefined, p.y].filter((x) => x !== undefined).join(' ');
 
 /** Friendly display: "c. 1850", "3 Mar 1850", "1850–1859", "before 1900". */
 export function formatDate(stored: string | undefined): string {
@@ -190,10 +210,10 @@ export function formatDate(stored: string | undefined): string {
   const p = parseDate(stored);
   if (!p) return stored;
   switch (p.q) {
-    case 'ABT': case 'EST': return `c. ${humanPart(p.a)}`;
-    case 'CAL': return `calc. ${humanPart(p.a)}`;
-    case 'BEF': return `before ${humanPart(p.a)}`;
-    case 'AFT': return `after ${humanPart(p.a)}`;
+    case 'ABT': case 'EST': return `${WORDS[dl].abt} ${humanPart(p.a)}`;
+    case 'CAL': return `${WORDS[dl].cal} ${humanPart(p.a)}`;
+    case 'BEF': return `${WORDS[dl].bef} ${humanPart(p.a)}`;
+    case 'AFT': return `${WORDS[dl].aft} ${humanPart(p.a)}`;
     case 'BET': return p.b && !p.a.m && !p.b.m ? `${p.a.y}–${p.b.y}` : `${humanPart(p.a)} – ${humanPart(p.b!)}`;
     default: return humanPart(p.a);
   }
@@ -205,10 +225,10 @@ export function formatYear(stored: string | undefined): string {
   const p = parseStored(stored);
   if (!p) return /^\(.*\)$/.test(stored) ? '?' : '';
   switch (p.q) {
-    case 'ABT': case 'EST': case 'CAL': return `c.${p.a.y}`;
+    case 'ABT': case 'EST': case 'CAL': return `${WORDS[dl].short}${dl === 'en' ? '' : ' '}${p.a.y}`;
     case 'BEF': return `<${p.a.y}`;
     case 'AFT': return `>${p.a.y}`;
-    case 'BET': return `c.${Math.round((p.a.y + p.b!.y) / 2)}`;
+    case 'BET': return `${WORDS[dl].short}${dl === 'en' ? '' : ' '}${Math.round((p.a.y + p.b!.y) / 2)}`;
     default: return String(p.a.y);
   }
 }
@@ -221,7 +241,7 @@ export function dateRange(stored: string | undefined): { min: number; max: numbe
   const p = parseStored(stored);
   if (!p) return null;
   const lo = (d: DatePart) => d.y + ((d.m ?? 1) - 1) / 12 + ((d.d ?? 1) - 1) / 365;
-  const hi = (d: DatePart) => d.y + (d.m ? (d.m - 1) / 12 + (d.d ? (d.d - 1) / 365 : 1 / 12) : 1) - 1e-6;
+  const hi = (d: DatePart) => lo(d) + (d.d ? 1 / 365 : d.m ? 1 / 12 : 1) - 1e-6;
   let min = lo(p.a), max = hi(p.a);
   switch (p.q) {
     case 'ABT': case 'EST': case 'CAL': min -= 5; max += 5; break;

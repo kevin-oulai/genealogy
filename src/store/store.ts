@@ -3,6 +3,7 @@ import { produce } from 'immer';
 import type { TreeData, TreeMeta } from '../model/types';
 import { emptyTree, uid } from '../model/types';
 import { idbRepository, memoryRepository, type TreeRepository } from './db';
+import { t } from '../i18n';
 
 export type ViewMode = 'all' | 'focus';
 export type Theme = 'system' | 'light' | 'dark';
@@ -124,7 +125,7 @@ export const useStore = create<State & Actions>((set, get) => {
       try {
         next = produce(tree, (d) => { recipe(d); selectId = opts.select?.(d); });
       } catch (e) {
-        get().toast((e as Error).message, { tone: 'error' });
+        get().toast(t((e as Error).message), { tone: 'error' });
         return false;
       }
       if (next === tree) return true;
@@ -151,7 +152,7 @@ export const useStore = create<State & Actions>((set, get) => {
         tree: prev.tree, past: past.slice(0, -1), future: [...future, { tree, label: prev.label }], lastKey: null,
         selectedId: selectedId && prev.tree.persons[selectedId] ? selectedId : null,
       });
-      get().toast(`Undid: ${prev.label}`);
+      get().toast(t('Undid: {label}', { label: prev.label }));
       scheduleSave();
     },
     redo() {
@@ -159,7 +160,7 @@ export const useStore = create<State & Actions>((set, get) => {
       const nxt = future[future.length - 1];
       if (!nxt) return;
       set({ tree: nxt.tree, future: future.slice(0, -1), past: [...past, { tree, label: nxt.label }], lastKey: null });
-      get().toast(`Redid: ${nxt.label}`);
+      get().toast(t('Redid: {label}', { label: nxt.label }));
       scheduleSave();
     },
 

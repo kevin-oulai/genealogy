@@ -44,3 +44,17 @@ describe('layout at scale', () => {
     expect(ms).toBeLessThan(4000);
   });
 });
+
+import { estimateDates } from '../research/estimate';
+import { researchPlan } from '../research/plan';
+describe('research performance', () => {
+  it('estimates dates and plans for thousands of people in well under a second', () => {
+    const t = population(7, 500);
+    const t0 = performance.now();
+    const e = estimateDates(t);
+    const plan = researchPlan(t, Object.keys(t.persons)[0], e);
+    const ms = performance.now() - t0;
+    console.log(`estimate+plan ${Object.keys(t.persons).length} people: ${ms.toFixed(0)} ms, ${e.conflicts.length} conflicts, ${plan.length} tasks`);
+    expect(ms).toBeLessThan(1500);
+  });
+});

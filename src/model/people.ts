@@ -1,8 +1,11 @@
-import { ageBetween, dateRange, formatYear, sortKey } from './dates';
+import { ageBetween, dateRange, dateWords, formatYear, sortKey } from './dates';
 import type { Family, Person, TreeData } from './types';
 
+/** Fallback labels, replaced by the i18n layer when the language changes. */
+export const L = { unnamed: 'Unnamed', unknown: 'Unknown', unknownPartner: 'Unknown partner', unknownParents: 'Unknown parents' };
+export const setPeopleStrings = (s: Partial<typeof L>) => Object.assign(L, s);
 export const fullName = (p: Person | undefined) =>
-  p ? [p.given, p.surname].filter(Boolean).join(' ') || 'Unnamed' : 'Unknown';
+  p ? [p.given, p.surname].filter(Boolean).join(' ') || L.unnamed : L.unknown;
 
 export const initials = (p: Person) =>
   ((p.given?.[0] ?? '') + (p.surname?.[0] ?? '')).toUpperCase() || '?';
@@ -20,8 +23,8 @@ export function isLiving(p: Person): boolean {
 export function lifespan(p: Person): string {
   const b = formatYear(p.birth?.date);
   const d = formatYear(p.death?.date);
-  if (!b && !d) return isLiving(p) ? '' : 'Deceased';
-  if (!d) return isLiving(p) ? (b ? `b. ${b}` : '') : `${b}–?`;
+  if (!b && !d) return isLiving(p) ? '' : '†';
+  if (!d) return isLiving(p) ? (b ? `${dateWords().born} ${b}` : '') : `${b}–?`;
   return `${b || '?'}–${d}`;
 }
 
@@ -81,6 +84,6 @@ export function sortedChildren(t: TreeData, f: Family): string[] {
 
 export const familyLabel = (t: TreeData, f: Family, from?: string) => {
   const others = f.partners.filter((p) => p !== from);
-  if (others.length === 0) return from ? 'Unknown partner' : 'Unknown parents';
+  if (others.length === 0) return from ? L.unknownPartner : L.unknownParents;
   return others.map((p) => fullName(t.persons[p])).join(' & ');
 };
