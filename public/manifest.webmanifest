@@ -1,0 +1,9 @@
+{
+  "name": "Roots — Family Tree Maker",
+  "short_name": "Roots",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f5f0",
+  "theme_color": "#2f6f4f",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
