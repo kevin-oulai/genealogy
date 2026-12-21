@@ -23,7 +23,7 @@ describe('i18n', () => {
       for (const m of src.matchAll(/const (?:FIELD|FACT_LABEL|STATUS_LABEL|KIND_LABEL|TYPE_LABEL|ROLE_LABEL|ACT_FIELD|ACT_STATUS)\b[^=]*=\s*\{([^}]*)\}/g)) for (const v of m[1].matchAll(/:\s*'([^']+)'/g)) keys.add(v[1]);
     }
     // enumerated values substituted into evidence sentences
-    for (const k of ['No birth date found: the registration date is used (births were declared within three days).', 'No date of death found: the registration date is used.', 'Civil registration act', '{place}, {km} km away', '{place}, another country', 'full name', 'initial', 'surname first', 'as Mrs.', 'father', 'mother', 'spouse', 'child', 'sibling', 'exact', 'equivalent', 'phonetic', 'similar', 'different']) keys.add(k);
+    for (const k of ['No birth date found: the registration date is used (births were declared within three days).', 'No date of death found: the registration date is used.', 'Civil registration act', 'Record', 'Reference', 'Unit', 'Collection', 'Note', 'Marriage', 'Occupation', '{place}, {km} km away', '{place}, another country', 'full name', 'initial', 'surname first', 'as Mrs.', 'father', 'mother', 'spouse', 'child', 'sibling', 'exact', 'equivalent', 'phonetic', 'similar', 'different']) keys.add(k);
     expect(keys.size).toBeGreaterThan(200);
     for (const [name, dict] of Object.entries({ fr, es, de })) {
       const missing = [...keys].filter((k) => !(k in dict));

@@ -1,0 +1,29 @@
+{
+"data": [
+{
+"__id": 1,
+"Code INSEE": "58194",
+"Commune": "Nevers",
+"Code département": "58",
+"Département": "Ničvre",
+"Numéro d'acte": "1921-0001",
+"Type d'acte": "Naissance",
+"Jour": 2,
+"Mois": 1,
+"Année": 1921,
+"Nom": "RENAUDAT",
+"Prénom": "Louis",
+"Sexe": "Homme",
+"Nom pčre": "RENAUDAT",
+"Prénom pčre": "Auguste Louis",
+"Nom mčre": "AGOYER",
+"Prénom mčre": "Maria",
+"Cote / Source": "AD58 - 4 E 194/190"
+}
+],
+"meta": {
+"page": 1,
+"page_size": 50,
+"total": 1
+}
+}

@@ -591,6 +591,7 @@ function CandidateCard({ idn, id, t, onGo }: { idn: Identity; id: string; t: T; 
         {c.mother && <div className="who"><span className="role">{t('Mother')}</span> <b>{`${c.mother.given} ${c.mother.surname}`.trim()}</b> <small>{extLine(c.mother, t)}</small></div>}
         {c.spouses.map((s) => <div key={s.ref + s.given} className="who"><span className="role">{t('Partner')}</span> <b>{`${s.given} ${s.surname}`.trim()}</b> <small>{extLine(s, t)}</small></div>)}
         {c.children.map((s) => <div key={'c' + s.ref + s.given} className="who"><span className="role">{t('Child')}</span> <b>{`${s.given} ${s.surname}`.trim()}</b> <small>{extLine(s, t)}</small></div>)}
+        {c.details?.map((d) => <div key={d.label + d.value} className="who detail"><span className="role">{t(d.label)}</span> <small>{d.value}</small></div>)}
       </div>
       {others.length > 0 && (
         <div className="corrob">

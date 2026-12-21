@@ -1,0 +1,37 @@
+{
+"data": [
+{
+"__id": 102848,
+"id_legionnaire": "102853",
+"nom": "DE GAULLE",
+"autre_nom": null,
+"prenoms": "Charles André Joseph Marie",
+"sexe": "homme",
+"date_naissance": "1890-11-22",
+"lieu_naissance": "Nord, Lille",
+"id_wikidata": "Q2042",
+"cote": "C/0",
+"dossier": "18",
+"url_leonore": "https://www.leonore.archives-nationales.culture.gouv.fr/ui/notice/102853"
+},
+{
+"__id": 104797,
+"id_legionnaire": "104802",
+"nom": "DEGAULLE",
+"autre_nom": null,
+"prenoms": "Charles Memie",
+"sexe": "homme",
+"date_naissance": "1763-11-18",
+"lieu_naissance": "Marne, Chalons",
+"id_wikidata": null,
+"cote": "LH//688",
+"dossier": "93",
+"url_leonore": "https://www.leonore.archives-nationales.culture.gouv.fr/ui/notice/104802"
+}
+],
+"meta": {
+"page": 1,
+"page_size": 50,
+"total": 2
+}
+}

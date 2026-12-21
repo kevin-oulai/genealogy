@@ -35,6 +35,8 @@ export interface Candidate {
   children: ExtPerson[];
   /** Can this candidate be expanded into a multi-generation pedigree? */
   expandable: boolean;
+  /** Further facts the source gives, shown with the hit (label is translated, value is the source's text). */
+  details?: { label: string; value: string }[];
 }
 
 /** A connected set of external people, keyed by ref. */

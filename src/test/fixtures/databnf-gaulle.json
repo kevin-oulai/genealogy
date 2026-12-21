@@ -1,0 +1,98 @@
+{
+"head": {
+"link": [],
+"vars": [
+"p",
+"fn",
+"gn",
+"b",
+"d",
+"bp",
+"dp",
+"note",
+"sex"
+]
+},
+"results": {
+"distinct": false,
+"ordered": true,
+"bindings": [
+{
+"p": {
+"type": "uri",
+"value": "http://data.bnf.fr/ark:/12148/cb11904345m#about"
+},
+"fn": {
+"type": "literal",
+"value": "Gaulle"
+},
+"gn": {
+"type": "literal",
+"value": "Charles de"
+},
+"b": {
+"type": "literal",
+"value": "1890-11-22"
+},
+"d": {
+"type": "literal",
+"value": "1970-11-09"
+},
+"bp": {
+"type": "literal",
+"value": "Lille (Nord)"
+},
+"dp": {
+"type": "literal",
+"value": "Colombey-les-Deux-Églises (Haute-Marne)"
+},
+"note": {
+"type": "literal",
+"value": "Militaire et homme d'État. - Général et Chef de la France Libre (à partir de 1940). - Président du Gouvernement provisoire de la République française (GPRF) (1944-1946). - Président de la République française (1958-1969)"
+},
+"sex": {
+"type": "literal",
+"value": "male"
+}
+},
+{
+"p": {
+"type": "uri",
+"value": "http://data.bnf.fr/ark:/12148/cb104701446#about"
+},
+"fn": {
+"type": "literal",
+"value": "Gaulle"
+},
+"gn": {
+"type": "literal",
+"value": "Charles de"
+},
+"b": {
+"type": "literal",
+"value": "1837-07-31"
+},
+"d": {
+"type": "literal",
+"value": "1880-01-01"
+},
+"bp": {
+"type": "literal",
+"value": "Valenciennes (Nord)"
+},
+"dp": {
+"type": "literal",
+"value": "Paris"
+},
+"note": {
+"type": "literal",
+"value": "Historien, linguiste. - Fondateur du périodique \"Feiz ha Breiz\". - Oncle du général de Gaulle. - Fils de Julien-Philippe de Gaulle (1801-1883) et de Joséphine-Marie de Gaulle (1806-1886)"
+},
+"sex": {
+"type": "literal",
+"value": "male"
+}
+}
+]
+}
+}

@@ -6,6 +6,8 @@ import { searchWindow } from './estimate';
 import { localForMatch, extForMatch } from './import';
 import { scoreMatch, toProbability, type MatchResult, type Person4Match } from './match';
 import { timelineFit, type Scored } from './crosscheck';
+import { databnf } from './providers/databnf';
+import { frdata } from './providers/frdata';
 import { matchid } from './providers/matchid';
 import { openarch } from './providers/openarch';
 import { wikidata } from './providers/wikidata';
@@ -17,7 +19,7 @@ import { getProxy, pool } from './net';
 /** Whether the browser can reach a provider (proxy configured where needed). */
 export const isAvailable = (p: Provider) => !p.needsProxy || !!getProxy();
 
-export const PROVIDERS: Provider[] = [openarch, matchid, wikidata, wikitree];
+export const PROVIDERS: Provider[] = [openarch, matchid, frdata, databnf, wikidata, wikitree];
 
 export function buildQuery(t: TreeData, id: string, est: Estimates): SearchQuery {
   const p = t.persons[id];
@@ -87,7 +89,7 @@ export async function findRecords(
 ): Promise<{ results: Scored[]; outcomes: ProviderOutcome[]; ctx: ResearchContext }> {
   const ctx = researchContext(t, id, est);
   const results: Scored[] = [];
-  const outcomes = await pool(providers, 5, async (prov): Promise<ProviderOutcome> => {
+  const outcomes = await pool(providers, 6, async (prov): Promise<ProviderOutcome> => {
     const rel = prov.relevance?.(ctx.query);
     if (rel && !rel.ok) {
       const o = { provider: prov, ok: true, skipped: rel.reason ?? 'Not relevant', count: 0 };

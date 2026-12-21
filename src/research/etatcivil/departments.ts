@@ -133,6 +133,13 @@ const OLD: Record<string, string> = {
 /** Large communes, so the usual "Lille, France" finds its archives without a geocoder. */
 const CITIES: Record<string, string> = Object.fromEntries(`paris 75|marseille 13|lyon 69|toulouse 31|nice 06|nantes 44|strasbourg 67|montpellier 34|bordeaux 33|lille 59|rennes 35|reims 51|le havre 76|saint etienne 42|toulon 83|grenoble 38|dijon 21|angers 49|nimes 30|clermont ferrand 63|le mans 72|aix en provence 13|brest 29|tours 37|amiens 80|limoges 87|metz 57|besancon 25|perpignan 66|orleans 45|rouen 76|caen 14|mulhouse 68|nancy 54|roubaix 59|tourcoing 59|avignon 84|poitiers 86|calais 62|versailles 78|pau 64|la rochelle 17|colmar 68|troyes 10|chartres 28|bayonne 64|cherbourg 50|valenciennes 59|dunkerque 59|boulogne sur mer 62|arras 62|lorient 56|vannes 56|quimper 29|saint brieuc 22|saint malo 35|laval 53|cholet 49|niort 79|angouleme 16|perigueux 24|agen 47|montauban 82|albi 81|rodez 12|cahors 46|tarbes 65|carcassonne 11|beziers 34|ajaccio 2A|bastia 2B|valence 26|chambery 73|annecy 74|bourg en bresse 01|macon 71|chalon sur saone 71|auxerre 89|nevers 58|bourges 18|chateauroux 36|blois 41|evreux 27|beauvais 60|compiegne 60|saint quentin 02|laon 02|soissons 02|charleville mezieres 08|sedan 08|verdun 55|bar le duc 55|epinal 88|belfort 90|vesoul 70|chaumont 52|saint dizier 52|troyes 10|chalons en champagne 51|epernay 51|saint denis 93|montreuil 93|argenteuil 95|boulogne billancourt 92|nanterre 92|creteil 94|vitry sur seine 94|saint nazaire 44|la roche sur yon 85|aurillac 15|le puy en velay 43|mende 48|privas 07|gap 05|digne les bains 04|foix 09|auch 32|mont de marsan 40|tulle 19|gueret 23|moulins 03|vichy 03|montlucon 03|alencon 61|saint lo 50|lons le saunier 39|pontarlier 25`.split('|').map((x) => { const i = x.lastIndexOf(' '); return [x.slice(0, i), x.slice(i + 1)]; }));
 
+/** "Haute-Loire" / "Loire-Inférieure" → its département (exact name only). */
+export function departementByName(name?: string): Departement | undefined {
+  const n = fold(name ?? '').replace(/[-']/g, ' ').replace(/\s+/g, ' ').trim();
+  if (OLD[n]) return BY_CODE.get(OLD[n]);
+  return BY_NAME.find(([k]) => k === n)?.[1];
+}
+
 export const departementByCode = (code: string) => BY_CODE.get(code.toUpperCase().replace(/^0?(\d)$/, '0$1'));
 
 /**

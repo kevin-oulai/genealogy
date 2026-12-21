@@ -1,0 +1,32 @@
+{
+"data": [
+{
+"__id": 1,
+"Id": 5324562,
+"Nom": "ABBAT",
+"Prenoms": "Sosthène Rollin",
+"Conflit": "1914-1918",
+"Grade_Unite": "Soldat - 37e R.I. [Infanterie] - R.I. Régiment d'Infanterie",
+"Complement": null,
+"Matricule_Recrutement": "64 - Nice (Alpes-Maritimes) - Subdivision",
+"Autres_informations_militaires": null,
+"Decorations": null,
+"Naissance_Date": "1894-09-09",
+"Naissance_Departement_Pays": "83 - Var",
+"Naissance_Commune": "Salernes",
+"Situation_Familiale": "Fils de Auguste Hermentaire et de Fanie Marie VACHER",
+"Adresses": null,
+"Deces_Date": "1918-06-08",
+"Deces_Departement_Pays": "59 - Nord",
+"Deces_Commune": "Saint-Jans-Cappel",
+"Lieu_complement": null,
+"Genre_Mort": "Tué à l'ennemi",
+"Mention_Mort_pr_France": "Oui"
+}
+],
+"meta": {
+"page": 1,
+"page_size": 50,
+"total": 1
+}
+}

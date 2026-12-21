@@ -48,6 +48,7 @@ const KB: Record<string, Def[]> = {
     { id: 'fr-tables', title: 'Ten-year indexes (tables décennales)', detail: 'Alphabetical index of each commune’s births, marriages and deaths per decade: the quickest way to find an exact date.', from: 1802, event: 'life' },
     { id: 'fr-census', title: 'Census lists', detail: 'Household lists with names and ages, every five years; held by the departmental archives.', from: 1836, to: 1936, event: 'life', census: [1836, 1841, 1846, 1851, 1856, 1861, 1866, 1872, 1876, 1881, 1886, 1891, 1896, 1901, 1906, 1911, 1921, 1926, 1931, 1936] },
     { id: 'fr-military', title: 'Military registers (registres matricules)', detail: 'Every man was registered at 20, with a physical description, addresses and service: class of {year}.', from: 1847, to: 1921, event: 'birth', sex: 'M', cohort: { at: 20 } },
+    { id: 'fr-mpf', title: 'Died for France 1914–1918 (Mémoire des hommes)', detail: 'If he died in the Great War: an index card with birth date and place, unit and place of death; free online, and partly searched here.', from: 1864, to: 1901, event: 'birth', sex: 'M', url: 'https://www.memoiredeshommes.sga.defense.gouv.fr' },
     { id: 'fr-insee', title: 'INSEE death index', detail: 'Every death registered in France since 1970.', from: 1970, event: 'death', auto: true, url: 'https://deces.matchid.io' },
   ],
   be: [

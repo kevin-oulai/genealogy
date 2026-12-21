@@ -222,7 +222,8 @@ function compareYears(a: Person4Match['birth'], b: Person4Match['birth']): { w: 
   // distance between intervals (0 when they overlap)
   const gap = Math.max(0, x.from - y.to, y.from - x.to);
   const diff = gap === 0 ? Math.min(Math.abs(x.mid - y.mid), 1) : gap;
-  const y1 = Math.round(y.mid);
+  // the calendar year shown: a date within one year is that year (9 Sep 1894 is "1894", not its rounded decimal)
+  const y1 = y.to - y.from <= 1 && Math.floor(y.from) === Math.floor(y.to - 1e-9) ? Math.floor(y.from) : Math.round(y.mid);
   // How surprising is agreement for a non-match? u ≈ (width of both windows) / ~30-year spread of hits.
   // "ABT 1890" (11 years wide) agreeing with 1893 is much weaker evidence than two exact years agreeing,
   // so the precision weight caps every agreement level.
