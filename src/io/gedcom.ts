@@ -66,6 +66,8 @@ export function importGedcom(text: string): ImportResult {
     if (prov) s.provider = prov;
     const note = children(n, 'NOTE').map(noteText).filter(Boolean).join('\n');
     if (note) s.note = note;
+    const images = children(n, 'OBJE').map((o) => val(child(o, 'FILE'))).filter((f) => /^https?:\/\//i.test(f));
+    if (images.length) s.images = images;
     return title || page || url ? s : null;
   };
 
@@ -208,6 +210,8 @@ export function exportGedcom(t: TreeData, treeName = 'Family tree'): string {
       if (s.url || s.ref) out.push(`2 PAGE ${s.url ?? s.ref}`);
       if (s.url && s.ref && s.ref !== s.url) out.push(`2 NOTE ${s.ref}`);
       if (s.note) wrap(2, 'NOTE', s.note, out);
+      // pictures kept on this device cannot travel in a GEDCOM file; links can
+      for (const img of (s.images ?? []).filter((u) => /^https?:\/\//i.test(u))) out.push('2 OBJE', `3 FILE ${img}`, `4 FORM ${(/\.(png|gif|tiff?)(\?|$)/i.exec(img)?.[1] ?? 'jpg').toLowerCase()}`);
     }
     for (const f of Object.values(t.families)) {
       if (f.children.includes(p.id)) {

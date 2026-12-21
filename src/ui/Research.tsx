@@ -17,6 +17,8 @@ import { useStore } from '../store/store';
 import { useT } from '../i18n';
 import { EvidenceList } from './Evidence';
 import { ActReader } from './ActReader';
+import { LeonoreButton } from './Documents';
+import { leonoreId } from '../research/documents';
 import { Dialog, MiniAvatar } from './common';
 import type { Estimates } from '../research/estimate';
 import { completeness, researchPlan, type Task } from '../research/plan';
@@ -529,6 +531,8 @@ function CandidateCard({ idn, id, t, onGo }: { idn: Identity; id: string; t: T; 
   const conf = confidence(idn.probability, t);
   const pct = Math.round(idn.probability * 100);
   const others = idn.members.slice(1);
+  // a Legion of Honour file among the sources of this identity: its pages can be viewed here
+  const leo = idn.members.map((m) => leonoreId(m.principal.ref)).find(Boolean);
 
   const commit = (graph: ExtGraph, dir: { up: boolean; down: boolean }, label: string, tag: string) => {
     let report: ImportReport | null = null;
@@ -630,6 +634,7 @@ function CandidateCard({ idn, id, t, onGo }: { idn: Identity; id: string; t: T; 
           {c.spouses.length > 0 && <button className="btn sm" disabled={done.includes('spouses')} onClick={() => commit(recordGraph('spouses'), { up: false, down: false }, t('Added partner from {source}', { source: prov?.name ?? c.provider }), 'spouses')}>
             {done.includes('spouses') ? <Check size={14} /> : <Heart size={14} />} {t('Add partner')}
           </button>}
+          {leo && <LeonoreButton leoId={leo} personId={id} />}
           {c.expandable && prov?.expand && (
             <span className="expand">
               <select className="select input" value={gens} onChange={(e) => setGens(+e.target.value)} aria-label={t('Generations')}>

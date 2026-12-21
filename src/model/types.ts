@@ -36,6 +36,8 @@ export interface Source {
   provider?: string;
   ref?: string;
   note?: string;
+  /** Images of the document (page URLs, or "media:…" pictures kept on this device). */
+  images?: string[];
 }
 
 export type ChildRelation = 'birth' | 'adopted' | 'foster' | 'step';

@@ -16,6 +16,7 @@ import { actLeads } from '../research/etatcivil/locate';
 import { ETAT_CIVIL_LIST } from '../research/etatcivil/departments';
 import { geocode, isGeoKnown } from '../research/geo';
 import { EvidenceList } from './Evidence';
+import { ActImage, type ActImageValue } from './ActImage';
 import type { T } from './Research';
 
 const TYPE_LABEL: Record<ActType, string> = { birth: 'Birth', marriage: 'Marriage', death: 'Death' };
@@ -48,7 +49,7 @@ export function ActReader({ id, estimates, t }: { id: string; estimates: Estimat
   const tree = useStore((s) => s.tree);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [url, setUrl] = useState('');
+  const [image, setImage] = useState<ActImageValue>({ images: [] });
   const [type, setType] = useState<ActType | ''>('');
   const [roles, setRoles] = useState<Record<number, Role>>({});
   const [forced, setForced] = useState<number | undefined>();
@@ -77,9 +78,9 @@ export function ActReader({ id, estimates, t }: { id: string; estimates: Estimat
     if (!act || !analysis) return;
     let r = { created: 0, matched: 0, facts: 0 };
     const name = fullName(useStore.getState().tree.persons[id]);
-    const ok = useStore.getState().apply(t('Added a civil registration act for {name}', { name }), (d) => { r = importAct(d, id, act, analysis, chosen, text, url.trim() || undefined); }, { silent: true });
+    const ok = useStore.getState().apply(t('Added a civil registration act for {name}', { name }), (d) => { r = importAct(d, id, act, analysis, chosen, text, image.url, image.images); }, { silent: true });
     if (!ok) return;
-    const msg = t('Act saved as a source: {facts} facts, {created} people added, {matched} already in your tree', { facts: r.facts, created: r.created, matched: r.matched });
+    const msg = t('Act saved as a source. Facts: {facts} · people added: {created} · already in your tree: {matched}', { facts: r.facts, created: r.created, matched: r.matched });
     useStore.getState().toast(msg, { undoable: true });
     setDone(msg);
   };
@@ -119,11 +120,11 @@ export function ActReader({ id, estimates, t }: { id: string; estimates: Estimat
               </label>
             ))}
           </div>
+          <ActImage target={(type || raw?.type) === 'death' ? tree.persons[id]?.death?.date : (type || raw?.type) === 'marriage' ? undefined : tree.persons[id]?.birth?.date} onChange={setImage} />
           <label className="sr-only" htmlFor="act-text">{t('Text of the act')}</label>
           <textarea id="act-text" className="input" rows={8} value={text} onChange={(e) => edit(e.target.value)} spellCheck={false}
             placeholder={'L’an mil huit cent quarante-six, le douze mai, … sont comparus Jean Baptiste DUPONT, cultivateur, âgé de vingt-sept ans, … fils de Louis Joseph DUPONT et de Marie LEROY…'} />
           <small className="muted">{t('Tip: write names with capitals, surnames in CAPITALS if you can. Dates may stay in words, as in the act (Republican calendar included).')}</small>
-          <input className="input" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t('Link to the image of the act (optional)')} aria-label={t('Link to the image of the act (optional)')} />
 
           {act && (
             <div className="act-read" aria-live="polite">

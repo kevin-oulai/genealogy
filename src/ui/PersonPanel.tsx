@@ -8,6 +8,7 @@ import { useStore } from '../store/store';
 import type { AddKind } from './AddPersonDialog';
 import { DateField, Dialog, MiniAvatar, PersonPicker } from './common';
 import { useT } from '../i18n';
+import { SourcePages } from './Documents';
 import { kinLabel } from '../i18n/kinship';
 import type { Estimate } from '../research/estimate';
 
@@ -137,6 +138,7 @@ export function PersonPanel({ id, onAdd, onRelate, onResearch, issues, estimate 
                 <li key={i}>
                   {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title} <ExternalLink size={12} /></a> : <span>{s.title}</span>}
                   {s.provider && <small>{s.provider}</small>}
+                  <SourcePages source={s} />
                   <button className="icon-btn sm" aria-label={t('Remove source')} title={t('Remove source')} onClick={() => apply(edited, (d) => { d.persons[id].sources?.splice(i, 1); if (!d.persons[id].sources?.length) delete d.persons[id].sources; })}><X size={13} /></button>
                 </li>
               ))}

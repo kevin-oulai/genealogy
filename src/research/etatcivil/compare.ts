@@ -150,12 +150,13 @@ function familyWith(t: TreeData, id: string, sp?: ExtPerson) {
   return bp >= SAME_PERSON ? best : undefined;
 }
 
-export function actSource(act: Act, p: ActPerson, transcription: string, url?: string): Source {
+export function actSource(act: Act, p: ActPerson, transcription: string, url?: string, images?: string[]): Source {
   const name = `${p.given} ${p.surname}`.trim();
   const where = (act.commune ?? act.event.place ?? '').split(',')[0];
   const title = [act.type ? `Acte de ${ACTE[act.type]}${name ? ` de ${name}` : ''}` : 'Acte d’état civil', where, act.date].filter(Boolean).join(', ');
   const s: Source = { title, provider: PROVIDER_NAME, ref: actKey(act), note: transcription.trim().slice(0, 4000) };
   if (url) s.url = url;
+  if (images?.length) s.images = images;
   return s;
 }
 
@@ -166,10 +167,10 @@ export interface ActImport { created: number; matched: number; facts: number }
  * Relatives go through the pedigree importer, so people already in the tree
  * are reused; only empty fields of existing people are filled.
  */
-export function importAct(t: TreeData, id: string, act: Act, a: ActAnalysis, chosen: Set<ActField>, transcription: string, url?: string): ActImport {
+export function importAct(t: TreeData, id: string, act: Act, a: ActAnalysis, chosen: Set<ActField>, transcription: string, url?: string, images?: string[]): ActImport {
   const out: ActImport = { created: 0, matched: 0, facts: 0 };
   const me = act.persons[a.pi];
-  const src = actSource(act, me, transcription, url);
+  const src = actSource(act, me, transcription, url, images);
   const c = a.hit;
   const rootRef = c.principal.ref;
   const p = t.persons[id];
